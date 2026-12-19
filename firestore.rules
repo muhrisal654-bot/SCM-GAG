@@ -1,0 +1,661 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 1. Global Hardened Helpers (Zero-Trust & Verified Identity)
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(emailKey) {
+      return emailKey is string
+        && emailKey.size() >= 3
+        && emailKey.size() <= 128
+        && emailKey.matches('^[a-z0-9_.+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isNum(val) {
+      return val is int || val is float;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'muhrisal654@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isAuthorizedUser() {
+      return isAdmin()
+        || (
+          isVerified()
+          && request.auth.token.email is string
+          && exists(/databases/$(database)/documents/authorized_emails/$(request.auth.token.email.lower()))
+        );
+    }
+
+    function workspaceExistsAfter() {
+      return existsAfter(/databases/$(database)/documents/workspaces/site_gag);
+    }
+
+    // 2. Entity Validation Blueprints (Anti-Update-Gap & Strict Schema)
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 128
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuthorizedEmail(data) {
+      return data.keys().hasAll(['email', 'addedByUid', 'createdAt'])
+        && data.keys().hasOnly(['email', 'note', 'addedByUid', 'createdAt'])
+        && isValidEmailKey(data.email)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 120))
+        && isValidId(data.addedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'addedByUid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'addedByUid', 'createdAt'])
+        && isValidId(data.uid)
+        && isValidEmailKey(data.email)
+        && isValidId(data.addedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWorkspaceMeta(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'sohSyncDate', 'prgrSyncDate', 'hasStartStock',
+          'warehouseStaff', 'updatedAt', 'updatedByUid'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'sohSyncDate', 'prgrSyncDate', 'hasStartStock',
+          'sohBaselineEpoch', 'sohSourceRowCount', 'masterPartChunkCount',
+          'prgrChunkCount', 'employeeChunkCount', 'equipChunkCount',
+          'warehouseStaff', 'signatories', 'moduleUpdates', 'updatedAt', 'updatedByUid'
+        ])
+        && data.workspaceId == 'site_gag'
+        && data.sohSyncDate is string && data.sohSyncDate.size() <= 20
+        && data.prgrSyncDate is string && data.prgrSyncDate.size() <= 20
+        && data.hasStartStock is bool
+        && (!('sohBaselineEpoch' in data) || (data.sohBaselineEpoch is string && data.sohBaselineEpoch.size() <= 40) || isNum(data.sohBaselineEpoch))
+        && (!('sohSourceRowCount' in data) || isNum(data.sohSourceRowCount))
+        && (!('masterPartChunkCount' in data) || isNum(data.masterPartChunkCount))
+        && (!('prgrChunkCount' in data) || isNum(data.prgrChunkCount))
+        && (!('employeeChunkCount' in data) || isNum(data.employeeChunkCount))
+        && (!('equipChunkCount' in data) || isNum(data.equipChunkCount))
+        && data.warehouseStaff is list && data.warehouseStaff.size() <= 500
+        && (data.warehouseStaff.size() == 0 || (data.warehouseStaff[0] is string && data.warehouseStaff[0].size() <= 120))
+        && (!('signatories' in data) || data.signatories is map)
+        && (!('moduleUpdates' in data) || data.moduleUpdates is map)
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMedia(data) {
+      return data.keys().hasAll(['workspaceId', 'crewPhoto', 'updatedAt', 'updatedByUid'])
+        && data.keys().hasOnly(['workspaceId', 'crewPhoto', 'updatedAt', 'updatedByUid'])
+        && data.workspaceId == 'site_gag'
+        && data.crewPhoto is string && data.crewPhoto.size() <= 750000
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSecurityConfig(data) {
+      return data.keys().hasAll(['workspaceId', 'supervisorPin', 'updatedAt', 'updatedByUid'])
+        && data.keys().hasOnly(['workspaceId', 'supervisorPin', 'updatedAt', 'updatedByUid'])
+        && data.workspaceId == 'site_gag'
+        && data.supervisorPin is string && data.supervisorPin.size() >= 4 && data.supervisorPin.size() <= 80
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOperatorAccount(data) {
+      return data.keys().hasAll(['workspaceId', 'username', 'name', 'role', 'shift', 'pin', 'updatedAt', 'updatedByUid'])
+        && data.keys().hasOnly(['workspaceId', 'username', 'name', 'role', 'shift', 'pin', 'signatureUrl', 'updatedAt', 'updatedByUid'])
+        && data.workspaceId == 'site_gag'
+        && isValidId(data.username) && data.username.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 64
+        && data.shift is string && data.shift.size() >= 1 && data.shift.size() <= 40
+        && data.pin is string && data.pin.size() >= 4 && data.pin.size() <= 80
+        && (!('signatureUrl' in data) || (data.signatureUrl is string && data.signatureUrl.size() <= 150000))
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDatasetChunk(data) {
+      return data.keys().hasAll(['workspaceId', 'chunkIndex', 'totalChunks', 'epoch', 'items', 'updatedAt', 'updatedByUid'])
+        && data.keys().hasOnly(['workspaceId', 'chunkIndex', 'totalChunks', 'epoch', 'items', 'updatedAt', 'updatedByUid'])
+        && data.workspaceId == 'site_gag'
+        && isNum(data.chunkIndex) && data.chunkIndex >= 0
+        && isNum(data.totalChunks) && data.totalChunks >= 0
+        && data.epoch is string && data.epoch.size() >= 1 && data.epoch.size() <= 64
+        && data.items is list && data.items.size() <= 550
+        && (data.items.size() == 0 || data.items[0] is map)
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGRTransaction(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'date', 'subinv', 'itemNumber',
+          'qty', 'status', 'createdByUid', 'createdAt', 'updatedAt', 'updatedByUid'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'id', 'date', 'subinv', 'suratJalan', 'poNumber',
+          'msrNumber', 'prNumber', 'itemNumber', 'description', 'qty', 'uom',
+          'price', 'dept', 'transportasi', 'prosesBy', 'status', 'createdEpoch',
+          'createdByUid', 'createdAt', 'updatedAt', 'updatedByUid'
+        ])
+        && data.workspaceId == 'site_gag'
+        && isValidId(data.id) && data.id.size() <= 80
+        && data.date is string && data.date.size() <= 20
+        && data.subinv is string && data.subinv.size() <= 40
+        && (!('suratJalan' in data) || (data.suratJalan is string && data.suratJalan.size() <= 120))
+        && (!('poNumber' in data) || (data.poNumber is string && data.poNumber.size() <= 80))
+        && (!('msrNumber' in data) || (data.msrNumber is string && data.msrNumber.size() <= 80))
+        && (!('prNumber' in data) || (data.prNumber is string && data.prNumber.size() <= 80))
+        && data.itemNumber is string && data.itemNumber.size() >= 1 && data.itemNumber.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && isNum(data.qty) && data.qty >= 0
+        && (!('uom' in data) || (data.uom is string && data.uom.size() <= 32))
+        && (!('price' in data) || isNum(data.price))
+        && (!('dept' in data) || (data.dept is string && data.dept.size() <= 40))
+        && (!('transportasi' in data) || (data.transportasi is string && data.transportasi.size() <= 100))
+        && (!('prosesBy' in data) || (data.prosesBy is string && data.prosesBy.size() <= 120))
+        && (data.status == 'ACTIVE' || data.status == 'VOID')
+        && (!('createdEpoch' in data) || isNum(data.createdEpoch))
+        && isValidId(data.createdByUid)
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGITransaction(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'date', 'subinv', 'itemNumber',
+          'qty', 'status', 'createdByUid', 'createdAt', 'updatedAt', 'updatedByUid'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'id', 'date', 'month', 'shift', 'subinv', 'docNumber',
+          'dept', 'itemNumber', 'description', 'qty', 'uom', 'equipCode',
+          'equipNumber', 'employeeId', 'smagId', 'employeeName', 'prosesBy',
+          'status', 'createdEpoch', 'createdByUid', 'createdAt', 'updatedAt', 'updatedByUid'
+        ])
+        && data.workspaceId == 'site_gag'
+        && isValidId(data.id) && data.id.size() <= 80
+        && data.date is string && data.date.size() <= 20
+        && (!('month' in data) || (data.month is string && data.month.size() <= 20))
+        && (!('shift' in data) || (data.shift is string && data.shift.size() <= 40))
+        && data.subinv is string && data.subinv.size() <= 40
+        && (!('docNumber' in data) || (data.docNumber is string && data.docNumber.size() <= 100))
+        && (!('dept' in data) || (data.dept is string && data.dept.size() <= 40))
+        && data.itemNumber is string && data.itemNumber.size() >= 1 && data.itemNumber.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && isNum(data.qty) && data.qty >= 0
+        && (!('uom' in data) || (data.uom is string && data.uom.size() <= 32))
+        && (!('equipCode' in data) || (data.equipCode is string && data.equipCode.size() <= 60))
+        && (!('equipNumber' in data) || (data.equipNumber is string && data.equipNumber.size() <= 80))
+        && (!('employeeId' in data) || (data.employeeId is string && data.employeeId.size() <= 60))
+        && (!('smagId' in data) || (data.smagId is string && data.smagId.size() <= 60))
+        && (!('employeeName' in data) || (data.employeeName is string && data.employeeName.size() <= 120))
+        && (!('prosesBy' in data) || (data.prosesBy is string && data.prosesBy.size() <= 120))
+        && (data.status == 'ACTIVE' || data.status == 'VOID')
+        && (!('createdEpoch' in data) || isNum(data.createdEpoch))
+        && isValidId(data.createdByUid)
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTandaTerima(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'docNumber', 'date', 'status',
+          'items', 'createdByUid', 'createdAt', 'updatedAt', 'updatedByUid'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'id', 'docNumber', 'date', 'shift', 'dept',
+          'receiverName', 'receiverSmaId', 'receiverSmagId', 'equipment',
+          'handedBy', 'handedRole', 'mengetahuiName', 'mengetahuiRole',
+          'remarks', 'status', 'statusTt', 'giDocNumber', 'msrDocNumber', 'items',
+          'createdByUid', 'createdAt', 'updatedAt', 'updatedByUid'
+        ])
+        && data.workspaceId == 'site_gag'
+        && isValidId(data.id) && data.id.size() <= 80
+        && data.docNumber is string && data.docNumber.size() <= 80
+        && data.date is string && data.date.size() <= 20
+        && (!('shift' in data) || (data.shift is string && data.shift.size() <= 40))
+        && (!('dept' in data) || (data.dept is string && data.dept.size() <= 40))
+        && (!('receiverName' in data) || (data.receiverName is string && data.receiverName.size() <= 120))
+        && (!('receiverSmaId' in data) || (data.receiverSmaId is string && data.receiverSmaId.size() <= 60))
+        && (!('receiverSmagId' in data) || (data.receiverSmagId is string && data.receiverSmagId.size() <= 60))
+        && (!('equipment' in data) || (data.equipment is string && data.equipment.size() <= 80))
+        && (!('handedBy' in data) || (data.handedBy is string && data.handedBy.size() <= 120))
+        && (!('handedRole' in data) || (data.handedRole is string && data.handedRole.size() <= 64))
+        && (!('mengetahuiName' in data) || (data.mengetahuiName is string && data.mengetahuiName.size() <= 120))
+        && (!('mengetahuiRole' in data) || (data.mengetahuiRole is string && data.mengetahuiRole.size() <= 64))
+        && (!('remarks' in data) || (data.remarks is string && data.remarks.size() <= 400))
+        && (data.status == 'ACTIVE' || data.status == 'VOID')
+        && (!('statusTt' in data) || (data.statusTt == 'OPEN' || data.statusTt == 'CLOSED'))
+        && (!('giDocNumber' in data) || (data.giDocNumber is string && data.giDocNumber.size() <= 100))
+        && (!('msrDocNumber' in data) || (data.msrDocNumber is string && data.msrDocNumber.size() <= 100))
+        && data.items is list && data.items.size() <= 200
+        && (data.items.size() == 0 || data.items[0] is map)
+        && isValidId(data.createdByUid)
+        && isValidId(data.updatedByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'timestamp', 'action', 'reference',
+          'actor', 'details', 'createdByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'timestamp', 'action', 'reference',
+          'actor', 'details', 'createdByUid', 'createdAt'
+        ])
+        && data.workspaceId == 'site_gag'
+        && data.timestamp is string && data.timestamp.size() <= 40
+        && data.action is string && data.action.size() <= 60
+        && data.reference is string && data.reference.size() <= 160
+        && data.actor is string && data.actor.size() <= 160
+        && data.details is string && data.details.size() <= 500
+        && isValidId(data.createdByUid)
+        && data.createdByUid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    // 3. Collection Match Blocks (Every blueprint path secured)
+    match /test/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+    }
+
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && (request.auth.uid == userId || isAdmin())
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /authorized_emails/{emailKey} {
+      allow get: if isVerified()
+        && isValidEmailKey(emailKey)
+        && (
+          isAdmin()
+          || (request.auth.token.email is string && request.auth.token.email.lower() == emailKey)
+        );
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidEmailKey(emailKey)
+        && isValidAuthorizedEmail(incoming())
+        && incoming().email == emailKey
+        && incoming().addedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidEmailKey(emailKey);
+    }
+
+    match /admins/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isBootstrappedAdmin()
+        && isValidId(userId)
+        && isValidAdminMember(incoming())
+        && incoming().uid == userId
+        && incoming().addedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isBootstrappedAdmin() && isValidId(userId);
+    }
+
+    match /workspaces/{workspaceId} {
+      allow get: if isAuthorizedUser() && isValidId(workspaceId) && workspaceId == 'site_gag';
+      allow list: if isAuthorizedUser() && resource.data.workspaceId == 'site_gag';
+      allow create: if isAuthorizedUser()
+        && isValidId(workspaceId)
+        && workspaceId == 'site_gag'
+        && isValidWorkspaceMeta(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedUser()
+        && isValidId(workspaceId)
+        && workspaceId == 'site_gag'
+        && isValidWorkspaceMeta(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'sohSyncDate', 'prgrSyncDate', 'hasStartStock', 'sohBaselineEpoch',
+            'sohSourceRowCount', 'masterPartChunkCount', 'prgrChunkCount',
+            'employeeChunkCount', 'equipChunkCount', 'moduleUpdates', 'updatedAt', 'updatedByUid'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'moduleUpdates', 'updatedAt', 'updatedByUid'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'warehouseStaff', 'moduleUpdates', 'updatedAt', 'updatedByUid'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'signatories', 'moduleUpdates', 'updatedAt', 'updatedByUid'
+          ])
+        );
+      allow delete: if false;
+    }
+
+    match /workspace_media/{workspaceId} {
+      allow get: if isAuthorizedUser() && isValidId(workspaceId) && workspaceId == 'site_gag';
+      allow list: if isAuthorizedUser() && resource.data.workspaceId == 'site_gag';
+      allow create: if isAuthorizedUser()
+        && isValidId(workspaceId)
+        && workspaceId == 'site_gag'
+        && isValidWorkspaceMedia(incoming())
+        && workspaceExistsAfter()
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedUser()
+        && isValidId(workspaceId)
+        && workspaceId == 'site_gag'
+        && isValidWorkspaceMedia(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly(['crewPhoto', 'updatedAt', 'updatedByUid'])
+        );
+      allow delete: if isAdmin() && isValidId(workspaceId);
+    }
+
+    match /security_settings/{workspaceId} {
+      allow get: if isAuthorizedUser() && isValidId(workspaceId) && workspaceId == 'site_gag';
+      allow list: if isAuthorizedUser() && resource.data.workspaceId == 'site_gag';
+      allow create: if isAdmin()
+        && isValidId(workspaceId)
+        && workspaceId == 'site_gag'
+        && isValidSecurityConfig(incoming())
+        && workspaceExistsAfter()
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(workspaceId)
+        && workspaceId == 'site_gag'
+        && isValidSecurityConfig(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['supervisorPin', 'updatedAt', 'updatedByUid']);
+      allow delete: if false;
+    }
+
+    match /operator_accounts/{username} {
+      allow get: if isAuthorizedUser() && isValidId(username);
+      allow list: if isAuthorizedUser() && resource.data.workspaceId == 'site_gag';
+      allow create: if isAdmin()
+        && isValidId(username)
+        && isValidOperatorAccount(incoming())
+        && incoming().username == username
+        && workspaceExistsAfter()
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(username)
+        && isValidOperatorAccount(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().username == existing().username
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'shift', 'pin', 'signatureUrl', 'updatedAt', 'updatedByUid']);
+      allow delete: if isAdmin() && isValidId(username);
+    }
+
+    match /master_part_chunks/{chunkId} {
+      allow get: if isAuthorizedUser() && isValidId(chunkId);
+      allow list: if isAuthorizedUser() && resource.data.workspaceId == 'site_gag';
+      allow create: if isAuthorizedUser()
+        && isValidId(chunkId)
+        && isValidDatasetChunk(incoming())
+        && workspaceExistsAfter()
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedUser()
+        && isValidId(chunkId)
+        && isValidDatasetChunk(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly(['chunkIndex', 'totalChunks', 'epoch', 'items', 'updatedAt', 'updatedByUid'])
+        );
+      allow delete: if isAuthorizedUser() && isValidId(chunkId);
+    }
+
+    match /prgr_chunks/{chunkId} {
+      allow get: if isAuthorizedUser() && isValidId(chunkId);
+      allow list: if isAuthorizedUser() && resource.data.workspaceId == 'site_gag';
+      allow create: if isAuthorizedUser()
+        && isValidId(chunkId)
+        && isValidDatasetChunk(incoming())
+        && workspaceExistsAfter()
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedUser()
+        && isValidId(chunkId)
+        && isValidDatasetChunk(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly(['chunkIndex', 'totalChunks', 'epoch', 'items', 'updatedAt', 'updatedByUid'])
+        );
+      allow delete: if isAuthorizedUser() && isValidId(chunkId);
+    }
+
+    match /employee_chunks/{chunkId} {
+      allow get: if isAuthorizedUser() && isValidId(chunkId);
+      allow list: if isAuthorizedUser() && resource.data.workspaceId == 'site_gag';
+      allow create: if isAuthorizedUser()
+        && isValidId(chunkId)
+        && isValidDatasetChunk(incoming())
+        && workspaceExistsAfter()
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedUser()
+        && isValidId(chunkId)
+        && isValidDatasetChunk(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly(['chunkIndex', 'totalChunks', 'epoch', 'items', 'updatedAt', 'updatedByUid'])
+        );
+      allow delete: if isAuthorizedUser() && isValidId(chunkId);
+    }
+
+    match /equip_chunks/{chunkId} {
+      allow get: if isAuthorizedUser() && isValidId(chunkId);
+      allow list: if isAuthorizedUser() && resource.data.workspaceId == 'site_gag';
+      allow create: if isAuthorizedUser()
+        && isValidId(chunkId)
+        && isValidDatasetChunk(incoming())
+        && workspaceExistsAfter()
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedUser()
+        && isValidId(chunkId)
+        && isValidDatasetChunk(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly(['chunkIndex', 'totalChunks', 'epoch', 'items', 'updatedAt', 'updatedByUid'])
+        );
+      allow delete: if isAuthorizedUser() && isValidId(chunkId);
+    }
+
+    match /gr_transactions/{txId} {
+      allow get: if isAuthorizedUser() && isValidId(txId);
+      allow list: if isAuthorizedUser() && resource.data.workspaceId == 'site_gag';
+      allow create: if isAuthorizedUser()
+        && isValidId(txId)
+        && isValidGRTransaction(incoming())
+        && incoming().id == txId
+        && incoming().createdByUid == request.auth.uid
+        && workspaceExistsAfter()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedUser()
+        && isValidId(txId)
+        && isValidGRTransaction(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'VOID' || isAdmin())
+        && (
+          isAdmin()
+          || (
+            incoming().status == 'VOID'
+            && existing().status == 'ACTIVE'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'updatedByUid'])
+          )
+          || (
+            incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'subinv', 'suratJalan', 'qty', 'price',
+              'transportasi', 'prosesBy', 'updatedAt', 'updatedByUid'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    match /gi_transactions/{txId} {
+      allow get: if isAuthorizedUser() && isValidId(txId);
+      allow list: if isAuthorizedUser() && resource.data.workspaceId == 'site_gag';
+      allow create: if isAuthorizedUser()
+        && isValidId(txId)
+        && isValidGITransaction(incoming())
+        && incoming().id == txId
+        && incoming().createdByUid == request.auth.uid
+        && workspaceExistsAfter()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedUser()
+        && isValidId(txId)
+        && isValidGITransaction(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'VOID' || isAdmin())
+        && (
+          isAdmin()
+          || (
+            incoming().status == 'VOID'
+            && existing().status == 'ACTIVE'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'updatedByUid'])
+          )
+          || (
+            incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'month', 'subinv', 'docNumber', 'qty',
+              'equipNumber', 'prosesBy', 'updatedAt', 'updatedByUid'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    match /tanda_terima/{docId} {
+      allow get: if isAuthorizedUser() && isValidId(docId);
+      allow list: if isAuthorizedUser() && resource.data.workspaceId == 'site_gag';
+      allow create: if isAuthorizedUser()
+        && isValidId(docId)
+        && isValidTandaTerima(incoming())
+        && incoming().id == docId
+        && incoming().createdByUid == request.auth.uid
+        && workspaceExistsAfter()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedUser()
+        && isValidId(docId)
+        && isValidTandaTerima(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'VOID' || isAdmin())
+        && (
+          isAdmin()
+          || (
+            incoming().status == 'VOID'
+            && existing().status == 'ACTIVE'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'updatedByUid'])
+          )
+          || (
+            incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['statusTt', 'giDocNumber', 'msrDocNumber', 'updatedAt', 'updatedByUid'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isAuthorizedUser() && isValidId(logId);
+      allow list: if isAuthorizedUser() && resource.data.workspaceId == 'site_gag';
+      allow create: if isAuthorizedUser()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && workspaceExistsAfter()
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,138 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: #0b1120;
+    color: #f1f5f9;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', monospace;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0f172a;
+}
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  @page {
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    color-scheme: light !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body.printing-ttb *,
+  body.printing-ttb-inline * {
+    visibility: hidden !important;
+  }
+
+  body.printing-ttb #printable-ttb-area,
+  body.printing-ttb #printable-ttb-area *,
+  body.printing-ttb-inline #printable-ttb-inline,
+  body.printing-ttb-inline #printable-ttb-inline * {
+    visibility: visible !important;
+  }
+
+  body.printing-ttb #printable-ttb-area,
+  body.printing-ttb-inline #printable-ttb-inline {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 16px !important;
+    z-index: 99999;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  body.printing-ttb #printable-ttb-area .no-print,
+  body.printing-ttb-inline #printable-ttb-inline .no-print {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  body:not(.printing-ttb):not(.printing-ttb-inline) aside,
+  body:not(.printing-ttb):not(.printing-ttb-inline) .no-print,
+  body:not(.printing-ttb):not(.printing-ttb-inline) header {
+    display: none !important;
+  }
+
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 0 !important;
+    width: 100% !important;
+    overflow: visible !important;
+  }
+
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area * {
+    color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area [class*="bg-[#111827]"],
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area [class*="bg-[#0b1120]"],
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area [class*="bg-[#1e293b]"],
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area [class*="bg-slate-9"] {
+    background-color: #ffffff !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .text-white,
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .text-slate-100,
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .text-slate-200,
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .text-slate-300,
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .text-slate-400 {
+    color: #0f172a !important;
+  }
+
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .overflow-x-auto,
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .overflow-y-auto,
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area [class*="max-h-"] {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area thead {
+    position: static !important;
+  }
+
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+    font-size: 10px !important;
+  }
+
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area th,
+  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area td {
+    border: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+  }
+}

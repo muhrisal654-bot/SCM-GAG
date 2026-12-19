@@ -1,0 +1,6 @@
+{
+  "name": "Supply Chain Management - Site GAG",
+  "description": "MONITORING & REPORTING WH (C0013W1) — PT Samudera Mulia Abadi",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

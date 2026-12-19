@@ -1,0 +1,292 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private Google Auth profile for each authenticated user",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "AuthorizedEmail": {
+      "title": "AuthorizedEmail",
+      "description": "Allowlisted Google emails permitted to access Site GAG warehouse data",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 120 },
+        "addedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "addedByUid", "createdAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Firebase UIDs granted cloud admin privileges",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 128 },
+        "addedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "addedByUid", "createdAt"]
+    },
+    "WorkspaceMeta": {
+      "title": "WorkspaceMeta",
+      "description": "Shared Site GAG warehouse metadata, sync epochs, and PIC staff list",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["site_gag"] },
+        "sohSyncDate": { "type": "string", "maxLength": 20 },
+        "prgrSyncDate": { "type": "string", "maxLength": 20 },
+        "hasStartStock": { "type": "boolean" },
+        "sohBaselineEpoch": { "type": "string", "maxLength": 40 },
+        "sohSourceRowCount": { "type": "number" },
+        "masterPartChunkCount": { "type": "number" },
+        "prgrChunkCount": { "type": "number" },
+        "employeeChunkCount": { "type": "number" },
+        "equipChunkCount": { "type": "number" },
+        "warehouseStaff": { "type": "array", "description": "Max 500 PIC names" },
+        "signatories": { "type": "object", "description": "Report signatories (createdBy, checkedBy, acknowledgedBy)" },
+        "moduleUpdates": { "type": "object", "description": "Last update integrity timestamps and actors per module" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["workspaceId", "sohSyncDate", "prgrSyncDate", "hasStartStock", "warehouseStaff", "updatedAt", "updatedByUid"]
+    },
+    "SecurityConfig": {
+      "title": "SecurityConfig",
+      "description": "Admin-managed supervisor anti-delete PIN configuration (plaintext legacy or SHA-256 hash)",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["site_gag"] },
+        "supervisorPin": { "type": "string", "minLength": 4, "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["workspaceId", "supervisorPin", "updatedAt", "updatedByUid"]
+    },
+    "OperatorAccount": {
+      "title": "OperatorAccount",
+      "description": "Warehouse operator credentials managed by adminserver",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["site_gag"] },
+        "username": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "shift": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "pin": { "type": "string", "minLength": 4, "maxLength": 80 },
+        "signatureUrl": { "type": "string", "maxLength": 150000 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["workspaceId", "username", "name", "role", "shift", "pin", "updatedAt", "updatedByUid"]
+    },
+    "DatasetChunk": {
+      "title": "DatasetChunk",
+      "description": "Chunked read-optimized storage for master parts, PR-GR, employees, or equipment",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["site_gag"] },
+        "chunkIndex": { "type": "number" },
+        "totalChunks": { "type": "number" },
+        "epoch": { "type": "string", "maxLength": 64 },
+        "items": { "type": "array", "description": "Bounded chunk items array" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["workspaceId", "chunkIndex", "totalChunks", "epoch", "items", "updatedAt", "updatedByUid"]
+    },
+    "GRTransaction": {
+      "title": "GRTransaction",
+      "description": "Goods Receive transaction record",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["site_gag"] },
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "subinv": { "type": "string", "maxLength": 40 },
+        "suratJalan": { "type": "string", "maxLength": 120 },
+        "poNumber": { "type": "string", "maxLength": 80 },
+        "msrNumber": { "type": "string", "maxLength": 80 },
+        "prNumber": { "type": "string", "maxLength": 80 },
+        "itemNumber": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "qty": { "type": "number" },
+        "uom": { "type": "string", "maxLength": 32 },
+        "price": { "type": "number" },
+        "dept": { "type": "string", "maxLength": 40 },
+        "transportasi": { "type": "string", "maxLength": 100 },
+        "prosesBy": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["ACTIVE", "VOID"] },
+        "createdEpoch": { "type": "number" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["workspaceId", "id", "date", "subinv", "itemNumber", "qty", "status", "createdByUid", "createdAt", "updatedAt", "updatedByUid"]
+    },
+    "GITransaction": {
+      "title": "GITransaction",
+      "description": "Goods Issued transaction record",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["site_gag"] },
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "month": { "type": "string", "maxLength": 20 },
+        "shift": { "type": "string", "maxLength": 40 },
+        "subinv": { "type": "string", "maxLength": 40 },
+        "docNumber": { "type": "string", "maxLength": 100 },
+        "dept": { "type": "string", "maxLength": 40 },
+        "itemNumber": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "qty": { "type": "number" },
+        "uom": { "type": "string", "maxLength": 32 },
+        "equipCode": { "type": "string", "maxLength": 60 },
+        "equipNumber": { "type": "string", "maxLength": 80 },
+        "employeeId": { "type": "string", "maxLength": 60 },
+        "smagId": { "type": "string", "maxLength": 60 },
+        "employeeName": { "type": "string", "maxLength": 120 },
+        "prosesBy": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["ACTIVE", "VOID"] },
+        "createdEpoch": { "type": "number" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["workspaceId", "id", "date", "subinv", "itemNumber", "qty", "status", "createdByUid", "createdAt", "updatedAt", "updatedByUid"]
+    },
+    "TandaTerimaRecord": {
+      "title": "TandaTerimaRecord",
+      "description": "Manual handover receipt document",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["site_gag"] },
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docNumber": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 20 },
+        "shift": { "type": "string", "maxLength": 40 },
+        "dept": { "type": "string", "maxLength": 40 },
+        "receiverName": { "type": "string", "maxLength": 120 },
+        "receiverSmaId": { "type": "string", "maxLength": 60 },
+        "receiverSmagId": { "type": "string", "maxLength": 60 },
+        "equipment": { "type": "string", "maxLength": 80 },
+        "handedBy": { "type": "string", "maxLength": 120 },
+        "handedRole": { "type": "string", "maxLength": 64 },
+        "mengetahuiName": { "type": "string", "maxLength": 120 },
+        "mengetahuiRole": { "type": "string", "maxLength": 64 },
+        "remarks": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["ACTIVE", "VOID"] },
+        "statusTt": { "type": "string", "enum": ["OPEN", "CLOSED"] },
+        "giDocNumber": { "type": "string", "maxLength": 100 },
+        "msrDocNumber": { "type": "string", "maxLength": 100 },
+        "items": { "type": "array", "description": "Line items (max 200)" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["workspaceId", "id", "docNumber", "date", "status", "items", "createdByUid", "createdAt", "updatedAt", "updatedByUid"]
+    },
+    "WorkspaceMedia": {
+      "title": "WorkspaceMedia",
+      "description": "Shared dashboard crew header photo",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["site_gag"] },
+        "crewPhoto": { "type": "string", "maxLength": 750000 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["workspaceId", "crewPhoto", "updatedAt", "updatedByUid"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only security and operation audit trail entry",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["site_gag"] },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 60 },
+        "reference": { "type": "string", "maxLength": 160 },
+        "actor": { "type": "string", "maxLength": 160 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "timestamp", "action", "reference", "actor", "details", "createdByUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private Google Auth user profile isolated by owner UID or admin"
+    },
+    "/authorized_emails/{emailKey}": {
+      "schema": { "$ref": "#/entities/AuthorizedEmail" },
+      "description": "Allowlisted Google emails authorized for Site GAG workspace"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Cloud administrators"
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMeta" },
+      "description": "Site GAG workspace metadata and sync counters"
+    },
+    "/workspace_media/{workspaceId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMedia" },
+      "description": "Shared dashboard crew header photo"
+    },
+    "/security_settings/{workspaceId}": {
+      "schema": { "$ref": "#/entities/SecurityConfig" },
+      "description": "Supervisor PIN security config"
+    },
+    "/operator_accounts/{username}": {
+      "schema": { "$ref": "#/entities/OperatorAccount" },
+      "description": "Warehouse operator accounts managed by adminserver"
+    },
+    "/master_part_chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DatasetChunk" },
+      "description": "Chunked Item Master & SOH records"
+    },
+    "/prgr_chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DatasetChunk" },
+      "description": "Chunked PR-GR monitoring rows"
+    },
+    "/employee_chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DatasetChunk" },
+      "description": "Chunked SMA employee directory"
+    },
+    "/equip_chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DatasetChunk" },
+      "description": "Chunked site equipment registry"
+    },
+    "/gr_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/GRTransaction" },
+      "description": "Goods Receive transactions"
+    },
+    "/gi_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/GITransaction" },
+      "description": "Goods Issued transactions"
+    },
+    "/tanda_terima/{docId}": {
+      "schema": { "$ref": "#/entities/TandaTerimaRecord" },
+      "description": "Tanda Terima Barang handover records"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only operational and security audit logs"
+    }
+  }
+}
