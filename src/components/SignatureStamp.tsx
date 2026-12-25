@@ -67,19 +67,26 @@ export const SignatureStamp: React.FC<SignatureStampProps> = ({
 }) => {
   const displayName = (name || '-').trim().toUpperCase();
   const displayRole = roleLabel || 'Warehouse';
-  const showImage = Boolean(signatureUrl) && mode !== 'QR';
+  const safeSignatureUrl = (() => {
+    const raw = String(signatureUrl || '').trim();
+    if (!raw) return '';
+    if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(raw)) return raw;
+    if (/^(https:\/\/|\/[^/])/i.test(raw)) return raw;
+    return '';
+  })();
+  const showImage = Boolean(safeSignatureUrl) && mode !== 'QR';
   const qrModules = React.useMemo(
     () => buildQrModules(`${displayName}|${displayRole}|${dateLabel || ''}`),
     [displayName, displayRole, dateLabel]
   );
 
-  if (showImage && signatureUrl) {
+  if (showImage && safeSignatureUrl) {
     return (
       <div className="flex flex-col items-center justify-between text-center px-2 py-1">
         <div className="text-[11px] font-bold text-slate-900 mb-1">{heading}</div>
         <div className="h-14 flex items-center justify-center my-0.5">
           <img
-            src={signatureUrl}
+            src={safeSignatureUrl}
             alt={`TTD ${displayName}`}
             className="max-h-14 max-w-[140px] object-contain"
           />

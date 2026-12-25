@@ -8,12 +8,18 @@ import {
   ArcElement,
   Legend,
   LinearScale,
+  LineController,
+  LineElement,
+  PointElement,
   Tooltip,
 } from 'chart.js';
 
 Chart.register(
   BarController,
   BarElement,
+  LineController,
+  LineElement,
+  PointElement,
   DoughnutController,
   ArcElement,
   CategoryScale,
@@ -21,6 +27,16 @@ Chart.register(
   Tooltip,
   Legend
 );
+
+const LIGHT_TOOLTIP = {
+  backgroundColor: '#ffffff',
+  titleColor: '#0f172a',
+  bodyColor: '#334155',
+  borderColor: '#cbd5e1',
+  borderWidth: 1,
+  padding: 10,
+  cornerRadius: 8,
+};
 
 interface DailyTrendProps {
   dates: string[];
@@ -40,17 +56,29 @@ export const DailyTrendChart: React.FC<DailyTrendProps> = ({ dates, grCounts, gi
         labels: dates,
         datasets: [
           { label: 'Goods Receive (GR)', data: grCounts, backgroundColor: '#16a34a', borderRadius: 4 },
-          { label: 'Goods Issued (GI)', data: giCounts, backgroundColor: '#dc2626', borderRadius: 4 },
+          { label: 'Goods Issued (GI)', data: giCounts, backgroundColor: '#0b6bcb', borderRadius: 4 },
         ],
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         scales: {
-          y: { beginAtZero: true, grid: { color: '#1e293b' }, ticks: { color: '#94a3b8', stepSize: 1 } },
-          x: { grid: { display: false }, ticks: { color: '#e2e8f0' } },
+          y: {
+            beginAtZero: true,
+            grid: { color: '#e2e8f0' },
+            border: { display: false },
+            ticks: { color: '#64748b', stepSize: 1, font: { size: 11 } },
+          },
+          x: {
+            grid: { display: false },
+            border: { color: '#cbd5e1' },
+            ticks: { color: '#334155', font: { size: 11 } },
+          },
         },
-        plugins: { legend: { labels: { color: '#e2e8f0', font: { size: 11 } } } },
+        plugins: {
+          legend: { labels: { color: '#334155', font: { size: 11, weight: 'bold' }, boxWidth: 12 } },
+          tooltip: LIGHT_TOOLTIP,
+        },
       },
     });
     return () => chart.destroy();
@@ -84,7 +112,7 @@ export const StockHealthDonutChart: React.FC<StockHealthDonutProps> = ({
             datasets: [
               {
                 data: [1],
-                backgroundColor: ['#1e293b'],
+                backgroundColor: ['#e2e8f0'],
                 borderWidth: 0,
               },
             ],
@@ -94,8 +122,9 @@ export const StockHealthDonutChart: React.FC<StockHealthDonutProps> = ({
             datasets: [
               {
                 data: [balance, plus, minus],
-                backgroundColor: ['#34d399', '#fbbf24', '#fb7185'],
-                borderWidth: 0,
+                backgroundColor: ['#16a34a', '#d97706', '#dc2626'],
+                borderWidth: 2,
+                borderColor: '#ffffff',
               },
             ],
           },
@@ -105,7 +134,7 @@ export const StockHealthDonutChart: React.FC<StockHealthDonutProps> = ({
         maintainAspectRatio: false,
         plugins: {
           legend: { display: false },
-          tooltip: { enabled: !isEmpty },
+          tooltip: { ...LIGHT_TOOLTIP, enabled: !isEmpty },
         },
       },
     });
@@ -131,7 +160,7 @@ export const CategoryValChart: React.FC<CategoryValProps> = ({ labels, values })
       data: {
         labels,
         datasets: [
-          { label: 'Inventory Value (IDR)', data: values, backgroundColor: '#facc15', borderRadius: 6 },
+          { label: 'Inventory Value (IDR)', data: values, backgroundColor: '#1f8ce6', borderRadius: 4 },
         ],
       },
       options: {
@@ -139,10 +168,21 @@ export const CategoryValChart: React.FC<CategoryValProps> = ({ labels, values })
         responsive: true,
         maintainAspectRatio: false,
         scales: {
-          x: { grid: { color: '#1e293b' }, ticks: { color: '#94a3b8' } },
-          y: { grid: { display: false }, ticks: { color: '#e2e8f0', font: { weight: 'bold' } } },
+          x: {
+            grid: { color: '#e2e8f0' },
+            border: { display: false },
+            ticks: { color: '#64748b', font: { size: 11 } },
+          },
+          y: {
+            grid: { display: false },
+            border: { color: '#cbd5e1' },
+            ticks: { color: '#1e293b', font: { size: 11, weight: 'bold' } },
+          },
         },
-        plugins: { legend: { display: false } },
+        plugins: {
+          legend: { display: false },
+          tooltip: LIGHT_TOOLTIP,
+        },
       },
     });
     return () => chart.destroy();
@@ -172,13 +212,13 @@ export const DeptGIChart: React.FC<DeptGIProps> = ({ labels, grValues, giValues 
             label: 'Goods Receive (GR)',
             data: grValues,
             backgroundColor: '#16a34a',
-            borderRadius: 6,
+            borderRadius: 4,
           },
           {
             label: 'Goods Issued (GI)',
             data: giValues,
-            backgroundColor: '#3b82f6',
-            borderRadius: 6,
+            backgroundColor: '#0b6bcb',
+            borderRadius: 4,
           },
         ],
       },
@@ -186,15 +226,25 @@ export const DeptGIChart: React.FC<DeptGIProps> = ({ labels, grValues, giValues 
         responsive: true,
         maintainAspectRatio: false,
         scales: {
-          x: { grid: { display: false }, ticks: { color: '#e2e8f0', font: { weight: 'bold' } } },
-          y: { beginAtZero: true, grid: { color: '#1e293b' }, ticks: { color: '#94a3b8' } },
+          x: {
+            grid: { display: false },
+            border: { color: '#cbd5e1' },
+            ticks: { color: '#1e293b', font: { size: 11, weight: 'bold' } },
+          },
+          y: {
+            beginAtZero: true,
+            grid: { color: '#e2e8f0' },
+            border: { display: false },
+            ticks: { color: '#64748b', font: { size: 11 } },
+          },
         },
         plugins: {
           legend: {
             display: true,
-            labels: { color: '#e2e8f0', font: { size: 11, weight: 'bold' } },
+            labels: { color: '#334155', font: { size: 11, weight: 'bold' }, boxWidth: 12 },
           },
           tooltip: {
+            ...LIGHT_TOOLTIP,
             callbacks: {
               label: (item) =>
                 `${item.dataset.label}: Rp ${Number(item.raw || 0).toLocaleString('id-ID')}`,
@@ -233,16 +283,16 @@ export const LeadTimeSLAChart: React.FC<LeadTimeSLAProps> = ({
           {
             label: 'Target SLA (%)',
             data: targetSeries,
-            backgroundColor: 'rgba(59,130,246,0.55)',
-            borderColor: '#3b82f6',
+            backgroundColor: '#bfdbfe',
+            borderColor: '#1f8ce6',
             borderWidth: 1,
             borderRadius: 4,
           },
           {
             label: 'Actual Achieve (%)',
             data: actualSeries,
-            backgroundColor: 'rgba(250,204,21,0.85)',
-            borderColor: '#facc15',
+            backgroundColor: '#0b6bcb',
+            borderColor: '#0a58a8',
             borderWidth: 1,
             borderRadius: 4,
           },
@@ -252,14 +302,188 @@ export const LeadTimeSLAChart: React.FC<LeadTimeSLAProps> = ({
         responsive: true,
         maintainAspectRatio: false,
         scales: {
-          y: { beginAtZero: true, max: 100, grid: { color: '#1e293b' }, ticks: { color: '#94a3b8' } },
-          x: { grid: { display: false }, ticks: { color: '#e2e8f0', font: { weight: 'bold' } } },
+          y: {
+            beginAtZero: true,
+            max: 100,
+            grid: { color: '#e2e8f0' },
+            border: { display: false },
+            ticks: {
+              color: '#64748b',
+              font: { size: 11 },
+              callback: (v) => `${v}%`,
+            },
+          },
+          x: {
+            grid: { display: false },
+            border: { color: '#cbd5e1' },
+            ticks: { color: '#1e293b', font: { size: 11, weight: 'bold' } },
+          },
         },
-        plugins: { legend: { labels: { color: '#e2e8f0', font: { size: 11 } } } },
+        plugins: {
+          legend: { labels: { color: '#334155', font: { size: 11, weight: 'bold' }, boxWidth: 12 } },
+          tooltip: LIGHT_TOOLTIP,
+        },
       },
     });
     return () => chart.destroy();
   }, [labels, targetSeries, actualSeries]);
+
+  return <canvas ref={canvasRef} />;
+};
+
+interface FastSlowDeadProps {
+  fastSkuPct: number;
+  slowSkuPct: number;
+  deadSkuPct: number;
+  fastValPct: number;
+  slowValPct: number;
+  deadValPct: number;
+}
+
+export const FastSlowDeadBarChart: React.FC<FastSlowDeadProps> = ({
+  fastSkuPct,
+  slowSkuPct,
+  deadSkuPct,
+  fastValPct,
+  slowValPct,
+  deadValPct,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const ctx = canvasRef.current?.getContext('2d');
+    if (!ctx) return;
+    const chart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: ['% Qty SKU', '% Value (Rp)'],
+        datasets: [
+          {
+            label: 'Fast Moving',
+            data: [fastSkuPct, fastValPct],
+            backgroundColor: '#0d9488',
+            borderRadius: 3,
+          },
+          {
+            label: 'Slow Moving',
+            data: [slowSkuPct, slowValPct],
+            backgroundColor: '#d97706',
+            borderRadius: 3,
+          },
+          {
+            label: 'Dead Stock',
+            data: [deadSkuPct, deadValPct],
+            backgroundColor: '#dc2626',
+            borderRadius: 3,
+          },
+        ],
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: {
+            stacked: true,
+            max: 100,
+            grid: { color: '#e2e8f0' },
+            border: { display: false },
+            ticks: { color: '#64748b', font: { size: 11 }, callback: (v) => `${v}%` },
+          },
+          y: {
+            stacked: true,
+            grid: { display: false },
+            border: { color: '#cbd5e1' },
+            ticks: { color: '#1e293b', font: { size: 11, weight: 'bold' } },
+          },
+        },
+        plugins: {
+          legend: {
+            position: 'top',
+            align: 'end',
+            labels: { color: '#334155', font: { size: 11, weight: 'bold' }, boxWidth: 12 },
+          },
+          tooltip: {
+            ...LIGHT_TOOLTIP,
+            callbacks: {
+              label: (item) => `${item.dataset.label}: ${Number(item.raw || 0).toFixed(1)}%`,
+            },
+          },
+        },
+      },
+    });
+    return () => chart.destroy();
+  }, [fastSkuPct, slowSkuPct, deadSkuPct, fastValPct, slowValPct, deadValPct]);
+
+  return <canvas ref={canvasRef} />;
+};
+
+interface AbcParetoProps {
+  valPcts: number[];
+  cumPcts: number[];
+}
+
+export const AbcParetoChart: React.FC<AbcParetoProps> = ({ valPcts, cumPcts }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const ctx = canvasRef.current?.getContext('2d');
+    if (!ctx) return;
+    const chart = new Chart(ctx, {
+      data: {
+        labels: ['Kelas A (High Value)', 'Kelas B (Medium)', 'Kelas C (Low Value)'],
+        datasets: [
+          {
+            type: 'bar',
+            label: 'Nilai Stok (%)',
+            data: valPcts,
+            backgroundColor: ['#1e3a8a', '#0d9488', '#d97706'],
+            borderRadius: 4,
+            order: 2,
+          },
+          {
+            type: 'line',
+            label: 'Kumulatif (%)',
+            data: cumPcts,
+            borderColor: '#ea580c',
+            backgroundColor: '#ea580c',
+            borderWidth: 2.5,
+            pointRadius: 4,
+            tension: 0.2,
+            order: 1,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: {
+            beginAtZero: true,
+            max: 100,
+            grid: { color: '#e2e8f0' },
+            border: { display: false },
+            ticks: { color: '#64748b', font: { size: 11 }, callback: (v) => `${v}%` },
+          },
+          x: {
+            grid: { display: false },
+            border: { color: '#cbd5e1' },
+            ticks: { color: '#1e293b', font: { size: 11, weight: 'bold' } },
+          },
+        },
+        plugins: {
+          legend: { labels: { color: '#334155', font: { size: 11, weight: 'bold' }, boxWidth: 12 } },
+          tooltip: {
+            ...LIGHT_TOOLTIP,
+            callbacks: {
+              label: (item) => `${item.dataset.label}: ${Number(item.raw || 0).toFixed(1)}%`,
+            },
+          },
+        },
+      },
+    });
+    return () => chart.destroy();
+  }, [valPcts, cumPcts]);
 
   return <canvas ref={canvasRef} />;
 };

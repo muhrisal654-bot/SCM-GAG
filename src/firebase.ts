@@ -69,6 +69,33 @@ export function handleFirestoreError(
   throw new Error(errInfo.error);
 }
 
+export const OPERATOR_TOKEN_KEY = 'SMA_GAG_OP_TOKEN_V4';
+let memoryOperatorToken: string | null = null;
+
+function purgeStoredOperatorTokens(): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(OPERATOR_TOKEN_KEY);
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(OPERATOR_TOKEN_KEY);
+  } catch {
+    // ignore storage access issues
+  }
+}
+
+export function getOperatorSessionToken(): string | null {
+  purgeStoredOperatorTokens();
+  return memoryOperatorToken;
+}
+
+export function setOperatorSessionToken(token: string | null): void {
+  const clean = token ? String(token).trim() : '';
+  memoryOperatorToken = clean || null;
+  purgeStoredOperatorTokens();
+}
+
+export function clearOperatorSessionToken(): void {
+  setOperatorSessionToken(null);
+}
+
 export async function authFetch(input: string, init?: RequestInit): Promise<Response> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new Error('Koneksi perangkat sedang OFFLINE. Periksa jaringan internet Anda.');
@@ -81,6 +108,10 @@ export async function authFetch(input: string, init?: RequestInit): Promise<Resp
   const token = await user.getIdToken();
   const headers = new Headers(init?.headers);
   headers.set('Authorization', `Bearer ${token}`);
+  const opToken = getOperatorSessionToken();
+  if (opToken && !headers.has('X-Operator-Token')) {
+    headers.set('X-Operator-Token', opToken);
+  }
   if (init?.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -106,5 +137,6 @@ export async function signInWithGooglePopup(): Promise<User> {
 }
 
 export async function signOutGoogle(): Promise<void> {
+  clearOperatorSessionToken();
   await signOut(auth);
 }

@@ -22,29 +22,24 @@ export const FormIntegrityBanner: React.FC<FormIntegrityBannerProps> = ({
 }) => {
   return (
     <div
-      className={`rounded-xl border px-3.5 py-2.5 text-xs space-y-2 ${
+      className={`rounded-lg border px-4 py-3 text-xs space-y-2.5 ${
         isOnlineReady
-          ? 'bg-slate-900/80 border-emerald-700/50 text-slate-200'
-          : 'bg-rose-950/75 border-rose-600/80 text-rose-100'
+          ? 'bg-white border-slate-200 text-slate-700'
+          : 'bg-rose-50 border-rose-200 text-rose-900'
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span
-            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-extrabold text-[10px] uppercase tracking-wider ${
+            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-bold text-[10px] uppercase tracking-wider ${
               isOnlineReady
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                 : 'bg-rose-600 text-white'
             }`}
           >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                isOnlineReady ? 'bg-emerald-400 animate-pulse' : 'bg-white'
-              }`}
-            />
             {isOnlineReady ? 'ONLINE • CLOUD LIVE' : 'OFFLINE / TERKUNCI'}
           </span>
-          <span className="font-bold text-slate-200">
+          <span className="font-semibold text-slate-800">
             Integritas {moduleTitle}
           </span>
         </div>
@@ -53,7 +48,7 @@ export const FormIntegrityBanner: React.FC<FormIntegrityBannerProps> = ({
           <button
             type="button"
             onClick={onConnectCloud}
-            className="min-h-[30px] px-3 py-1 rounded-lg bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-extrabold text-[11px] transition shrink-0"
+            className="min-h-[30px] px-3 py-1 rounded-md bg-[#0b6bcb] hover:bg-[#0959a8] text-white font-semibold text-[11px] transition shrink-0"
           >
             Hubungkan Cloud Google
           </button>
@@ -61,42 +56,42 @@ export const FormIntegrityBanner: React.FC<FormIntegrityBannerProps> = ({
       </div>
 
       {!isOnlineReady && (
-        <div className="text-[11px] font-semibold text-rose-200 leading-relaxed">
+        <div className="text-[11px] font-medium text-rose-800 leading-relaxed">
           {offlineReason ||
             'Koneksi internet / server PostgreSQL Cloud SQL tidak aktif. Input, Edit, Void & Upload otomatis dikunci agar data tidak tertumpuk atau bentrok di database.'}
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1 border-t border-slate-800/80 text-[11px]">
-        <div className="bg-[#0b1120]/70 rounded-lg px-2.5 py-1.5">
-          <span className="text-slate-400 block text-[10px] uppercase font-bold">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-2 border-t border-slate-200 text-[11px]">
+        <div className="bg-slate-50 border border-slate-200/80 rounded-md px-2.5 py-1.5">
+          <span className="text-slate-500 block text-[10px] uppercase font-semibold">
             Last Update (Server)
           </span>
-          <span className="font-mono font-bold text-yellow-300">
+          <span className="font-mono font-semibold text-slate-900 tabular-nums">
             {lastUpdate?.at || 'Belum ada pembaruan'}
           </span>
         </div>
-        <div className="bg-[#0b1120]/70 rounded-lg px-2.5 py-1.5">
-          <span className="text-slate-400 block text-[10px] uppercase font-bold">
+        <div className="bg-slate-50 border border-slate-200/80 rounded-md px-2.5 py-1.5">
+          <span className="text-slate-500 block text-[10px] uppercase font-semibold">
             Diperbarui Oleh
           </span>
-          <span className="font-bold text-white truncate block">
+          <span className="font-semibold text-slate-900 truncate block">
             {lastUpdate?.by || '-'}
           </span>
         </div>
-        <div className="bg-[#0b1120]/70 rounded-lg px-2.5 py-1.5">
-          <span className="text-slate-400 block text-[10px] uppercase font-bold">
+        <div className="bg-slate-50 border border-slate-200/80 rounded-md px-2.5 py-1.5">
+          <span className="text-slate-500 block text-[10px] uppercase font-semibold">
             Referensi Terakhir
           </span>
-          <span className="font-mono text-sky-300 truncate block">
+          <span className="font-mono text-sky-700 font-medium truncate block">
             {lastUpdate?.ref || '-'}
           </span>
         </div>
-        <div className="bg-[#0b1120]/70 rounded-lg px-2.5 py-1.5">
-          <span className="text-slate-400 block text-[10px] uppercase font-bold">
+        <div className="bg-slate-50 border border-slate-200/80 rounded-md px-2.5 py-1.5">
+          <span className="text-slate-500 block text-[10px] uppercase font-semibold">
             {countLabel}
           </span>
-          <span className="font-mono font-extrabold text-emerald-300">
+          <span className="font-mono font-bold text-emerald-700 tabular-nums">
             {(totalCount ?? lastUpdate?.totalCount ?? 0).toLocaleString('id-ID')}
           </span>
         </div>

@@ -8,7 +8,10 @@ import {
   getActiveParts,
   getConsPN,
   getMaterialCat3,
+  getMmBucket,
+  getRankFromMmBucket,
   isPartOnlyGst01Fast,
+  matchesUniversalSearch,
 } from '../data/defaults';
 import type { AppState, Employee, Equipment, UserAccount } from '../types/warehouse';
 import { downloadDatasetTemplate } from '../utils/excel';
@@ -149,18 +152,12 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
   const matrixSubinv = selectedSubinvs.length === 1 ? selectedSubinvs[0] : 'HUBWH';
   const inventoryRows = useMemo(() => {
     if (subTab !== 'SOH' || sohViewMode !== 'MATRIX') return [];
-    const q = monSearch.trim().toUpperCase();
+    const q = monSearch.trim();
     return computeInventoryMatrix(appState, matrixSubinv, true).filter((r) => {
       if (activeFilter.length > 0 && !activeFilter.includes(r.activeFlag)) return false;
       if (discFilter.length > 0 && !discFilter.includes(r.discChek)) return false;
       if (!q) return true;
-      return (
-        r.itemNumber.toUpperCase().includes(q) ||
-        r.consPn.toUpperCase().includes(q) ||
-        r.description.toUpperCase().includes(q) ||
-        (r.longDescription || '').toUpperCase().includes(q) ||
-        r.locator.toUpperCase().includes(q)
-      );
+      return matchesUniversalSearch(q, r);
     });
   }, [subTab, sohViewMode, appState, matrixSubinv, activeFilter, discFilter, monSearch]);
 
@@ -218,14 +215,13 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
 
       const matchQuery = (locStr: string, subStr: string) => {
         if (!q) return true;
-        return (
-          p.itemNumber.toUpperCase().includes(q) ||
-          p.description.toUpperCase().includes(q) ||
-          longDesc.toUpperCase().includes(q) ||
-          locStr.toUpperCase().includes(q) ||
-          catalogue.toUpperCase().includes(q) ||
-          subStr.toUpperCase().includes(q)
-        );
+        return matchesUniversalSearch(q, [
+          ...Object.values(p).filter((v) => v !== null && v !== undefined && typeof v !== 'object'),
+          longDesc,
+          locStr,
+          catalogue,
+          subStr,
+        ]);
       };
 
       const hubQty = Number(p.oracleSoh) || 0;
@@ -344,14 +340,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
       const p = appState.masterParts[idx];
       const activeFlag: 'Y' | 'N' = p.isActive === false ? 'N' : 'Y';
       if (imActiveFilter.length > 0 && !imActiveFilter.includes(activeFlag)) continue;
-      if (
-        q &&
-        !p.itemNumber.toUpperCase().includes(q) &&
-        !p.description.toUpperCase().includes(q) &&
-        !(p.longDescription || '').toUpperCase().includes(q) &&
-        !(p.materialCategory || '').toUpperCase().includes(q) &&
-        !(p.materialCategoryDesc || '').toUpperCase().includes(q)
-      ) {
+      if (q && !matchesUniversalSearch(q, p)) {
         continue;
       }
       out.push({ ...p, _idx: idx });
@@ -382,15 +371,12 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
         p.materialCategoryDesc || p.inventoryCatalogue || p.catalogue || getMaterialCat3(p.description);
       const matchQuery = (locStr: string, subLabel: string) => {
         if (!q) return true;
-        return (
-          p.itemNumber.toUpperCase().includes(q) ||
-          (p.altPartNumber || '').toUpperCase().includes(q) ||
-          p.description.toUpperCase().includes(q) ||
-          matCat.toUpperCase().includes(q) ||
-          locStr.toUpperCase().includes(q) ||
-          (p.equipApplicability || '').toUpperCase().includes(q) ||
-          subLabel.includes(q)
-        );
+        return matchesUniversalSearch(q, [
+          ...Object.values(p).filter((v) => v !== null && v !== undefined && typeof v !== 'object'),
+          matCat,
+          locStr,
+          subLabel,
+        ]);
       };
 
       const hubStart = Number(p.startHubwh) || 0;
@@ -590,50 +576,22 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
 
   const filteredPRGR = useMemo(() => {
     if (subTab !== 'PRGR') return [];
-    const q = prgrSearch.trim().toUpperCase();
-    return computePRGRMetrics(appState).filter((r) => {
-      if (!q) return true;
-      return (
-        r.poNumber.toUpperCase().includes(q) ||
-        r.msrNumber.toUpperCase().includes(q) ||
-        r.prNumber.toUpperCase().includes(q) ||
-        r.itemNumber.toUpperCase().includes(q) ||
-        r.description.toUpperCase().includes(q) ||
-        (r.supplier || '').toUpperCase().includes(q)
-      );
-    });
+    const q = prgrSearch.trim();
+    return computePRGRMetrics(appState).filter((r) => matchesUniversalSearch(q, r));
   }, [subTab, appState, prgrSearch]);
 
   const filteredEquip = useMemo(() => {
-    const q = equipSearch.trim().toUpperCase();
+    const q = equipSearch.trim();
     return appState.masterEquip
       .map((row, idx) => ({ ...row, _idx: idx }))
-      .filter((e) => {
-        if (!q) return true;
-        return (
-          e.code.toUpperCase().includes(q) ||
-          e.unitNo.toUpperCase().includes(q) ||
-          (e.newEqNo || '').toUpperCase().includes(q) ||
-          (e.oracleNumber || '').toUpperCase().includes(q) ||
-          e.model.toUpperCase().includes(q) ||
-          (e.dept || '').toUpperCase().includes(q)
-        );
-      });
+      .filter((e) => matchesUniversalSearch(q, e));
   }, [appState.masterEquip, equipSearch]);
 
   const filteredEmployees = useMemo(() => {
-    const q = empSearch.trim().toUpperCase();
+    const q = empSearch.trim();
     return appState.masterEmployees
       .map((row, idx) => ({ ...row, _idx: idx }))
-      .filter((e) => {
-        if (!q) return true;
-        return (
-          e.name.toUpperCase().includes(q) ||
-          e.smaId.toUpperCase().includes(q) ||
-          e.smagId.toUpperCase().includes(q) ||
-          e.dept.toUpperCase().includes(q)
-        );
-      });
+      .filter((e) => matchesUniversalSearch(q, e));
   }, [appState.masterEmployees, empSearch]);
 
   const openEquipForm = (mode: 'ADD' | 'EDIT', idx?: number) => {
@@ -741,12 +699,12 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
   return (
     <div className="space-y-5">
       {/* Sub-Navigation Bar */}
-      <div className="bg-[#111827] border border-slate-800 rounded-2xl p-2 flex flex-wrap gap-2">
+      <div className="bg-white border border-slate-200 rounded-lg p-2 flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => setSubTab('SOH')}
           className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold transition ${
-            subTab === 'SOH' ? 'bg-yellow-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'
+            subTab === 'SOH' ? 'bg-[#0b6bcb] text-white shadow' : 'text-slate-700 hover:bg-slate-100'
           }`}
         >
           SOH Oracle ({activePartsCount} Y / {appState.masterParts.length})
@@ -756,8 +714,8 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
           onClick={() => setSubTab('ITEM_MASTER')}
           className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold transition ${
             subTab === 'ITEM_MASTER'
-              ? 'bg-yellow-400 text-slate-950 shadow'
-              : 'text-slate-300 hover:bg-slate-800'
+              ? 'bg-[#0b6bcb] text-white shadow'
+              : 'text-slate-700 hover:bg-slate-100'
           }`}
         >
           Item Master ({appState.masterParts.length})
@@ -767,8 +725,8 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
           onClick={() => setSubTab('START_STOCK')}
           className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold transition ${
             subTab === 'START_STOCK'
-              ? 'bg-yellow-400 text-slate-950 shadow'
-              : 'text-slate-300 hover:bg-slate-800'
+              ? 'bg-[#0b6bcb] text-white shadow'
+              : 'text-slate-700 hover:bg-slate-100'
           }`}
         >
           Stock Awal Tahun (Start)
@@ -777,7 +735,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
           type="button"
           onClick={() => setSubTab('PRGR')}
           className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold transition ${
-            subTab === 'PRGR' ? 'bg-yellow-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-slate-800'
+            subTab === 'PRGR' ? 'bg-[#0b6bcb] text-white shadow' : 'text-slate-700 hover:bg-slate-100'
           }`}
         >
           Tabel PR-GR ({appState.prgrList.length})
@@ -787,8 +745,8 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
           onClick={() => setSubTab('EQUIPMENT')}
           className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold transition ${
             subTab === 'EQUIPMENT'
-              ? 'bg-yellow-400 text-slate-950 shadow'
-              : 'text-slate-300 hover:bg-slate-800'
+              ? 'bg-[#0b6bcb] text-white shadow'
+              : 'text-slate-700 hover:bg-slate-100'
           }`}
         >
           Master Equipment ({appState.masterEquip.length})
@@ -798,8 +756,8 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
           onClick={() => setSubTab('EMPLOYEE')}
           className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-extrabold transition ${
             subTab === 'EMPLOYEE'
-              ? 'bg-yellow-400 text-slate-950 shadow'
-              : 'text-slate-300 hover:bg-slate-800'
+              ? 'bg-[#0b6bcb] text-white shadow'
+              : 'text-slate-700 hover:bg-slate-100'
           }`}
         >
           Master Karyawan SMA ({appState.masterEmployees.length})
@@ -808,32 +766,32 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
 
       {/* SUB-TAB 1: SOH ORACLE (23 COLUMNS) + RECONCILIATION MATRIX */}
       {subTab === 'SOH' && (
-        <div className="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-extrabold text-white">
+              <h2 className="text-base font-extrabold text-slate-900">
                 SOH Oracle (C0013W1) &amp; Rekonsiliasi Stok Fisik
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5">
                 {appState.sohSourceRowCount ? (
                   <>
-                    Sumber SOH Oracle: <strong className="text-sky-300">{appState.sohSourceRowCount} baris Excel</strong> &rarr;{' '}
+                    Sumber SOH Oracle: <strong className="text-sky-700">{appState.sohSourceRowCount} baris Excel</strong> &rarr;{' '}
                   </>
                 ) : null}
-                <strong className="text-emerald-300">{activePartsCount} SKU Aktif (Y)</strong> &bull;{' '}
-                <strong className="text-rose-300">{inactivePartsCount} Non-Active (N)</strong> &bull;{' '}
-                Tampil: <strong className="text-yellow-300">{sohViewMode === 'ORACLE' ? oracleDisplayRows.length : inventoryRows.length}</strong> baris
+                <strong className="text-emerald-700">{activePartsCount} SKU Aktif (Y)</strong> &bull;{' '}
+                <strong className="text-rose-700">{inactivePartsCount} Non-Active (N)</strong> &bull;{' '}
+                Tampil: <strong className="text-amber-700">{sohViewMode === 'ORACLE' ? oracleDisplayRows.length : inventoryRows.length}</strong> baris
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="bg-[#0b1120] border border-slate-700 rounded-xl p-1 flex items-center gap-1">
+              <div className="bg-slate-50 border border-slate-300 rounded-xl p-1 flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setSohViewMode('ORACLE')}
                   className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition ${
                     sohViewMode === 'ORACLE'
                       ? 'bg-sky-500 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
+                      : 'text-slate-700 hover:text-slate-900'
                   }`}
                 >
                   Format SOH Oracle (23 Kolom)
@@ -843,28 +801,28 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   onClick={() => setSohViewMode('MATRIX')}
                   className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition ${
                     sohViewMode === 'MATRIX'
-                      ? 'bg-yellow-400 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-[#0b6bcb] text-white'
+                      : 'text-slate-700 hover:text-slate-900'
                   }`}
                 >
                   Kontrol SOH + IN/OUT (DISC.CHEK)
                 </button>
               </div>
               {!isViewer && onUpdateSyncDate && (
-                <div className="flex items-center gap-1.5 bg-[#0b1120] border border-slate-700 rounded-xl px-2 py-1">
+                <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-xl px-2 py-1">
                   <input
                     type="date"
                     disabled={isWriteLocked}
                     value={dateDraft}
                     onChange={(e) => setDateDraft(e.target.value)}
-                    className="bg-transparent text-xs font-mono font-bold text-yellow-300 focus:outline-none disabled:opacity-50"
+                    className="bg-transparent text-xs font-mono font-bold text-amber-700 focus:outline-none disabled:opacity-50"
                     title="Tanggal Update SOH Oracle"
                   />
                   <button
                     type="button"
                     disabled={isWriteLocked}
                     onClick={() => onUpdateSyncDate(dateDraft)}
-                    className="px-2.5 py-1 rounded-lg bg-yellow-400 hover:bg-yellow-300 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-extrabold text-[11px]"
+                    className="px-2.5 py-1 rounded-lg bg-[#0b6bcb] hover:bg-[#0959a8] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold text-[11px]"
                   >
                     Update Tgl
                   </button>
@@ -927,7 +885,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                 value={monSearch}
                 onChange={(e) => setMonSearch(e.target.value)}
                 placeholder="Cari Item Number, Desc, Long Desc, Locator..."
-                className="min-h-[40px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white w-64"
+                className="min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 w-64"
               />
             </div>
 
@@ -938,7 +896,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   downloadDatasetTemplate('SOH', appState);
                   showToast('Data/Template SOH Oracle (.xlsx) berhasil diunduh.', 'success');
                 }}
-                className="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200"
+                className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-800"
               >
                 Download Data/Template SOH
               </button>
@@ -946,7 +904,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                 <button
                   type="button"
                   onClick={onOpenAddItem}
-                  className="min-h-[40px] px-3.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-extrabold text-xs"
+                  className="min-h-[40px] px-3.5 rounded-xl bg-[#0b6bcb] hover:bg-[#0959a8] text-white font-extrabold text-xs"
                 >
                   + Item Master
                 </button>
@@ -955,9 +913,9 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
           </div>
 
           {sohViewMode === 'ORACLE' ? (
-            <div className="overflow-x-auto border border-slate-800 rounded-xl max-h-[600px]">
+            <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[600px]">
               <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
-                <thead className="bg-slate-900 text-slate-200 sticky top-0 z-10">
+                <thead className="bg-slate-50 text-slate-800 sticky top-0 z-10">
                   <tr>
                     <th className="py-2.5 px-3">Organization</th>
                     <th className="py-2.5 px-3">Item Number</th>
@@ -972,7 +930,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     <th className="py-2.5 px-2 text-center">Revision</th>
                     <th className="py-2.5 px-2">Project</th>
                     <th className="py-2.5 px-2">Task</th>
-                    <th className="py-2.5 px-3 text-right text-yellow-300">SoH</th>
+                    <th className="py-2.5 px-3 text-right text-amber-700">SoH</th>
                     <th className="py-2.5 px-2">SN</th>
                     <th className="py-2.5 px-2">UoM</th>
                     <th className="py-2.5 px-3">Locator</th>
@@ -985,23 +943,23 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     {!isViewer && <th className="py-2.5 px-3 text-center">Aksi</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-slate-200">
                   {oracleDisplayRows.slice((sohPage - 1) * PAGE_SIZE, sohPage * PAGE_SIZE).map((r) => (
                     <tr
                       key={r.key}
-                      className={`hover:bg-slate-800/60 ${r.active === 'N' ? 'opacity-70 bg-rose-950/15' : ''}`}
+                      className={`hover:bg-slate-100 ${r.active === 'N' ? 'opacity-70 bg-rose-50' : ''}`}
                     >
-                      <td className="py-2 px-3 font-mono text-slate-300">{r.org}</td>
-                      <td className="py-2 px-3 font-mono font-bold text-white">{r.itemNumber}</td>
-                      <td className="py-2 px-3 text-slate-200">{r.description}</td>
-                      <td className="py-2 px-3 font-mono text-yellow-400">{r.longDescription}</td>
+                      <td className="py-2 px-3 font-mono text-slate-700">{r.org}</td>
+                      <td className="py-2 px-3 font-mono font-bold text-slate-900">{r.itemNumber}</td>
+                      <td className="py-2 px-3 text-slate-800">{r.description}</td>
+                      <td className="py-2 px-3 font-mono text-amber-700">{r.longDescription}</td>
                       <td className="py-2 px-2 text-center font-mono">{r.inventoryItem}</td>
                       <td className="py-2 px-2 text-center">
                         <span
                           className={`px-2 py-0.5 rounded font-mono font-black text-[11px] ${
                             r.active === 'Y'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-rose-500/20 text-rose-300'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-rose-50 text-rose-700'
                           }`}
                         >
                           {r.active}
@@ -1012,33 +970,33 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                       <td className="py-2 px-2 text-center font-mono">{r.transactable}</td>
                       <td className="py-2 px-2 text-center font-mono">{r.useCost}</td>
                       <td className="py-2 px-2 text-center font-mono">{r.revision}</td>
-                      <td className="py-2 px-2 text-slate-400">{r.project || ''}</td>
-                      <td className="py-2 px-2 text-slate-400">{r.task || ''}</td>
-                      <td className="py-2 px-3 text-right font-mono font-black text-yellow-300 tabular-nums">
+                      <td className="py-2 px-2 text-slate-500">{r.project || ''}</td>
+                      <td className="py-2 px-2 text-slate-500">{r.task || ''}</td>
+                      <td className="py-2 px-3 text-right font-mono font-black text-amber-700 tabular-nums">
                         {r.soh}
                       </td>
-                      <td className="py-2 px-2 text-slate-400">{r.sn || ''}</td>
+                      <td className="py-2 px-2 text-slate-500">{r.sn || ''}</td>
                       <td className="py-2 px-2">{r.uom}</td>
-                      <td className="py-2 px-3 font-mono text-slate-300">{r.locator}</td>
-                      <td className="py-2 px-3 font-bold text-sky-300">{r.subinventory}</td>
+                      <td className="py-2 px-3 font-mono text-slate-700">{r.locator}</td>
+                      <td className="py-2 px-3 font-bold text-sky-700">{r.subinventory}</td>
                       <td className="py-2 px-3 text-right font-mono tabular-nums">
                         {r.listPrice.toLocaleString('id-ID')}
                       </td>
-                      <td className="py-2 px-3 font-bold text-slate-200">{r.catalogue}</td>
+                      <td className="py-2 px-3 font-bold text-slate-800">{r.catalogue}</td>
                       <td className="py-2 px-3 text-right font-mono tabular-nums">
                         {r.unitValue.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
-                      <td className="py-2 px-3 text-right font-mono font-bold text-emerald-300 tabular-nums">
+                      <td className="py-2 px-3 text-right font-mono font-bold text-emerald-700 tabular-nums">
                         {r.totalValue.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
-                      <td className="py-2 px-3 font-mono text-slate-400">{r.valuationUnit}</td>
+                      <td className="py-2 px-3 font-mono text-slate-500">{r.valuationUnit}</td>
                       {!isViewer && (
                         <td className="py-2 px-3 text-center">
                           <button
                             type="button"
                             disabled={!isOnlineReady || isSubmitting}
                             onClick={() => onOpenEditItem(r.idx)}
-                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-yellow-400/20 hover:bg-yellow-400 text-yellow-300 hover:text-slate-950 font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-[#0b6bcb] text-amber-700 hover:text-white font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             Edit
                           </button>
@@ -1050,62 +1008,62 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
               </table>
             </div>
           ) : (
-            <div className="overflow-x-auto border border-slate-800 rounded-xl max-h-[600px]">
+            <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[600px]">
               <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
-                <thead className="bg-slate-900 text-slate-300 sticky top-0 z-10">
+                <thead className="bg-slate-50 text-slate-700 sticky top-0 z-10">
                   <tr>
                     <th className="py-2.5 px-3">Item Number</th>
                     <th className="py-2.5 px-2 text-center">ACTIVE (Y/N)</th>
-                    <th className="py-2.5 px-3 text-yellow-400">CONS PN (&quot;AA&quot;&amp;)</th>
+                    <th className="py-2.5 px-3 text-amber-700">CONS PN (&quot;AA&quot;&amp;)</th>
                     <th className="py-2.5 px-3">Item Description</th>
                     <th className="py-2.5 px-2">Catalogue</th>
                     <th className="py-2.5 px-2">Primary UoM</th>
                     <th className="py-2.5 px-2">Locator</th>
                     <th className="py-2.5 px-2 text-right">Start</th>
-                    <th className="py-2.5 px-2 text-right text-emerald-400">IN</th>
-                    <th className="py-2.5 px-2 text-right text-rose-400">OUT</th>
-                    <th className="py-2.5 px-2 text-right text-yellow-400">SOH Fisik</th>
+                    <th className="py-2.5 px-2 text-right text-emerald-700">IN</th>
+                    <th className="py-2.5 px-2 text-right text-rose-700">OUT</th>
+                    <th className="py-2.5 px-2 text-right text-amber-700">SOH Fisik</th>
                     <th className="py-2.5 px-2 text-right">SoH (Oracle)</th>
                     <th className="py-2.5 px-2 text-center">DISC.CHEK</th>
                     <th className="py-2.5 px-3 text-right">Value (IDR)</th>
                     {!isViewer && <th className="py-2.5 px-3 text-center">Aksi</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-slate-200">
                   {inventoryRows.slice((sohPage - 1) * PAGE_SIZE, sohPage * PAGE_SIZE).map((r) => (
                     <tr
                       key={r.itemNumber}
-                      className={`hover:bg-slate-800/60 ${r.activeFlag === 'N' ? 'opacity-75 bg-rose-950/15' : ''}`}
+                      className={`hover:bg-slate-100 ${r.activeFlag === 'N' ? 'opacity-75 bg-rose-50' : ''}`}
                     >
-                      <td className="py-2.5 px-3 font-mono font-bold text-white">{r.itemNumber}</td>
+                      <td className="py-2.5 px-3 font-mono font-bold text-slate-900">{r.itemNumber}</td>
                       <td className="py-2.5 px-2 text-center">
                         <span
                           className={`px-2 py-0.5 rounded font-mono font-black text-[11px] ${
                             r.activeFlag === 'Y'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-rose-500/20 text-rose-300'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-rose-50 text-rose-700'
                           }`}
                         >
                           {r.activeFlag}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-yellow-400">{r.consPn}</td>
-                      <td className="py-2.5 px-3 text-slate-200">{r.description}</td>
-                      <td className="py-2.5 px-2 font-mono font-bold text-sky-400">{r.catalogue || r.cat3}</td>
+                      <td className="py-2.5 px-3 font-mono text-amber-700">{r.consPn}</td>
+                      <td className="py-2.5 px-3 text-slate-800">{r.description}</td>
+                      <td className="py-2.5 px-2 font-mono font-bold text-sky-700">{r.catalogue || r.cat3}</td>
                       <td className="py-2.5 px-2">{r.uom}</td>
-                      <td className="py-2.5 px-2 font-mono text-slate-300">{r.locator}</td>
+                      <td className="py-2.5 px-2 font-mono text-slate-700">{r.locator}</td>
                       <td className="py-2.5 px-2 text-right font-mono tabular-nums">{r.startQty}</td>
-                      <td className="py-2.5 px-2 text-right font-mono text-emerald-400 tabular-nums">+{r.inQty}</td>
-                      <td className="py-2.5 px-2 text-right font-mono text-rose-400 tabular-nums">-{r.outQty}</td>
-                      <td className="py-2.5 px-2 text-right font-mono font-black text-yellow-400 tabular-nums">{r.sohFisik}</td>
-                      <td className="py-2.5 px-2 text-right font-mono text-slate-300 tabular-nums">{r.oracleSoh}</td>
+                      <td className="py-2.5 px-2 text-right font-mono text-emerald-700 tabular-nums">+{r.inQty}</td>
+                      <td className="py-2.5 px-2 text-right font-mono text-rose-700 tabular-nums">-{r.outQty}</td>
+                      <td className="py-2.5 px-2 text-right font-mono font-black text-amber-700 tabular-nums">{r.sohFisik}</td>
+                      <td className="py-2.5 px-2 text-right font-mono text-slate-700 tabular-nums">{r.oracleSoh}</td>
                       <td className="py-2.5 px-2 text-center">
                         {r.discChek === 'BALANCE' ? (
-                          <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">BALANCE</span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold">BALANCE</span>
                         ) : r.discChek === 'PLUS' ? (
-                          <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">PLUS (+{r.discSoh})</span>
+                          <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-bold">PLUS (+{r.discSoh})</span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold">MINUS ({r.discSoh})</span>
+                          <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold">MINUS ({r.discSoh})</span>
                         )}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums">{formatIDR(r.stockValue)}</td>
@@ -1115,7 +1073,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                             type="button"
                             disabled={!isOnlineReady || isSubmitting}
                             onClick={() => onOpenEditItem(r._idx)}
-                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-yellow-400/20 hover:bg-yellow-400 text-yellow-300 hover:text-slate-950 font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-[#0b6bcb] text-amber-700 hover:text-white font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             Edit
                           </button>
@@ -1128,7 +1086,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1">
             {(() => {
               const total = sohViewMode === 'ORACLE' ? oracleDisplayRows.length : inventoryRows.length;
               const maxPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -1137,14 +1095,14 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                 <>
                   <span>
                     Menampilkan {total === 0 ? 0 : (cur - 1) * PAGE_SIZE + 1}–{Math.min(cur * PAGE_SIZE, total)} dari{' '}
-                    <strong className="text-white">{total.toLocaleString('id-ID')}</strong> baris (Hal. {cur}/{maxPage})
+                    <strong className="text-slate-900">{total.toLocaleString('id-ID')}</strong> baris (Hal. {cur}/{maxPage})
                   </span>
                   <div className="flex gap-1.5">
                     <button
                       type="button"
                       disabled={cur <= 1}
                       onClick={() => setSohPage(Math.max(1, cur - 1))}
-                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-bold"
+                      className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 font-bold"
                     >
                       &lsaquo; Prev
                     </button>
@@ -1152,7 +1110,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                       type="button"
                       disabled={cur >= maxPage}
                       onClick={() => setSohPage(Math.min(maxPage, cur + 1))}
-                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-bold"
+                      className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 font-bold"
                     >
                       Next &rsaquo;
                     </button>
@@ -1166,15 +1124,15 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
 
       {/* SUB-TAB 2: ITEM MASTER (21 EXACT ORACLE EXCEL COLUMNS) */}
       {subTab === 'ITEM_MASTER' && (
-        <div className="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-extrabold text-white">
+              <h2 className="text-base font-extrabold text-slate-900">
                 Item Master (Format Excel Oracle &bull; 25 Kolom + Active Y/N)
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Menampilkan seluruh header Item Master sesuai file Excel Oracle (<code className="text-yellow-300">Item ID, Organization ID, CONS PN, Item Number, Description</code> s/d{' '}
-                <code className="text-yellow-300">Revision Control Code</code>).
+              <p className="text-xs text-slate-500 mt-0.5">
+                Menampilkan seluruh header Item Master sesuai file Excel Oracle (<code className="text-amber-700">Item ID, Organization ID, CONS PN, Item Number, Description</code> s/d{' '}
+                <code className="text-amber-700">Revision Control Code</code>).
               </p>
             </div>
             <div className="flex flex-wrap items-end gap-2">
@@ -1194,7 +1152,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                 value={imSearch}
                 onChange={(e) => setImSearch(e.target.value)}
                 placeholder="Cari Item Number, CONS PN, Desc, Item ID..."
-                className="min-h-[40px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white w-60"
+                className="min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 w-60"
               />
               <button
                 type="button"
@@ -1202,13 +1160,13 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   downloadDatasetTemplate('ITEM_MASTER', appState);
                   showToast('Data/Template Item Master (.xlsx) berhasil diunduh.', 'success');
                 }}
-                className="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200"
+                className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-800"
               >
                 Download Data/Template
               </button>
               {!isViewer && (
                 <>
-                  <label className={`min-h-[40px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center ${isWriteLocked ? 'opacity-45 cursor-not-allowed pointer-events-none' : 'cursor-pointer'}`}>
+                  <label className={`min-h-[40px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold flex items-center ${isWriteLocked ? 'opacity-45 cursor-not-allowed pointer-events-none' : 'cursor-pointer'}`}>
                     <span>{pendingItemMasterFile ? pendingItemMasterFile.name : 'Choose File Excel'}</span>
                     <input
                       key={itemMasterInputKey}
@@ -1236,7 +1194,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     type="button"
                     disabled={isWriteLocked}
                     onClick={onOpenAddItem}
-                    className="min-h-[40px] px-3.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-extrabold text-xs"
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#0b6bcb] hover:bg-[#0959a8] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold text-xs"
                   >
                     + Item Master
                   </button>
@@ -1255,18 +1213,18 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
             onConnectCloud={onConnectCloud}
           />
 
-          <div className="overflow-x-auto border border-slate-800 rounded-xl max-h-[600px]">
+          <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[600px]">
             <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
-              <thead className="bg-slate-900 text-slate-200 sticky top-0 z-10">
+              <thead className="bg-slate-50 text-slate-800 sticky top-0 z-10">
                 <tr>
                   <th className="py-2.5 px-3">Item ID</th>
                   <th className="py-2.5 px-3">Organization ID</th>
-                  <th className="py-2.5 px-3 text-yellow-400">CONS PN</th>
-                  <th className="py-2.5 px-3 text-emerald-300">Item Number</th>
+                  <th className="py-2.5 px-3 text-amber-700">CONS PN</th>
+                  <th className="py-2.5 px-3 text-emerald-700">Item Number</th>
                   <th className="py-2.5 px-3">Description</th>
                   <th className="py-2.5 px-2">Material Category</th>
                   <th className="py-2.5 px-3">Material Category Description</th>
-                  <th className="py-2.5 px-3 text-yellow-400">Long Description</th>
+                  <th className="py-2.5 px-3 text-amber-700">Long Description</th>
                   <th className="py-2.5 px-2">Primary UoM</th>
                   <th className="py-2.5 px-2">Item Type</th>
                   <th className="py-2.5 px-2">Organization Code</th>
@@ -1284,11 +1242,14 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   <th className="py-2.5 px-2 text-center">Transaction Enabled</th>
                   <th className="py-2.5 px-2 text-center">Common Supply Project Demand</th>
                   <th className="py-2.5 px-3">Revision Control Code</th>
+                  <th className="py-2.5 px-2 text-center text-sky-700">MM</th>
+                  <th className="py-2.5 px-2 text-center text-[#0b6bcb]">MM Bucket</th>
+                  <th className="py-2.5 px-2 text-center text-emerald-700">Rank</th>
                   <th className="py-2.5 px-2 text-center">ACTIVE (Y/N)</th>
                   {!isViewer && <th className="py-2.5 px-3 text-center">Aksi</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="divide-y divide-slate-200">
                 {filteredItemMaster.slice((imPage - 1) * PAGE_SIZE, imPage * PAGE_SIZE).map((p) => {
                   const activeFlag: 'Y' | 'N' = p.isActive === false ? 'N' : 'Y';
                   const catCode = p.materialCategory || p.catalogue || getMaterialCat3(p.description);
@@ -1298,26 +1259,26 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   return (
                     <tr
                       key={`${p.itemNumber}-${p._idx}`}
-                      className={`hover:bg-slate-800/60 ${activeFlag === 'N' ? 'opacity-70 bg-rose-950/15' : ''}`}
+                      className={`hover:bg-slate-100 ${activeFlag === 'N' ? 'opacity-70 bg-rose-50' : ''}`}
                     >
-                      <td className="py-2 px-3 font-mono text-slate-400">{p.itemId || '-'}</td>
-                      <td className="py-2 px-3 font-mono text-slate-400">{p.organizationId || '300000004744115'}</td>
-                      <td className="py-2 px-3 font-mono font-bold text-yellow-400">{consPnVal}</td>
-                      <td className="py-2 px-3 font-mono font-bold text-emerald-300">{p.itemNumber}</td>
-                      <td className="py-2 px-3 font-semibold text-white">{p.description}</td>
-                      <td className="py-2 px-2 font-mono font-bold text-sky-300">{catCode}</td>
-                      <td className="py-2 px-3 text-slate-200">{catDesc}</td>
-                      <td className="py-2 px-3 font-mono font-bold text-yellow-400">{longCode}</td>
+                      <td className="py-2 px-3 font-mono text-slate-500">{p.itemId || '-'}</td>
+                      <td className="py-2 px-3 font-mono text-slate-500">{p.organizationId || '300000004744115'}</td>
+                      <td className="py-2 px-3 font-mono font-bold text-amber-700">{consPnVal}</td>
+                      <td className="py-2 px-3 font-mono font-bold text-emerald-700">{p.itemNumber}</td>
+                      <td className="py-2 px-3 font-semibold text-slate-900">{p.description}</td>
+                      <td className="py-2 px-2 font-mono font-bold text-sky-700">{catCode}</td>
+                      <td className="py-2 px-3 text-slate-800">{catDesc}</td>
+                      <td className="py-2 px-3 font-mono font-bold text-amber-700">{longCode}</td>
                       <td className="py-2 px-2">{p.uom}</td>
                       <td className="py-2 px-2 font-mono">{p.itemType || catCode}</td>
                       <td className="py-2 px-2 font-mono">{p.organizationCode || 'SMIO'}</td>
-                      <td className="py-2 px-3 text-slate-300">
+                      <td className="py-2 px-3 text-slate-700">
                         {p.purchasingCatalogue || 'SPARE PARTS/CONSUMABLES'}
                       </td>
-                      <td className="py-2 px-3 text-slate-300">
+                      <td className="py-2 px-3 text-slate-700">
                         {p.inventoryCatalogue || p.catalogue || 'SPARE PARTS/CONSUMABLES'}
                       </td>
-                      <td className="py-2 px-3 text-slate-300">
+                      <td className="py-2 px-3 text-slate-700">
                         {p.costingCatalogue || 'CONSUMABLE VALUATED'}
                       </td>
                       <td className="py-2 px-3 text-right font-mono tabular-nums">
@@ -1332,15 +1293,40 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                       <td className="py-2 px-2 text-center font-mono">{p.costingEnabled || 'Y'}</td>
                       <td className="py-2 px-2 text-center font-mono">{p.transactionEnabled || 'Y'}</td>
                       <td className="py-2 px-2 text-center font-mono">{p.commonSupplyProjectDemand || 'Y'}</td>
-                      <td className="py-2 px-3 font-mono text-slate-400">
+                      <td className="py-2 px-3 font-mono text-slate-500">
                         {p.revisionControlCode || p.revision || '1'}
                       </td>
+                      {(() => {
+                        const bucket = getMmBucket(p.mm);
+                        const rank = p.rank || getRankFromMmBucket(bucket);
+                        const bucketCls =
+                          bucket === '11-12' || bucket === '8-10' || bucket === '6-7'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : bucket === '0'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200';
+                        return (
+                          <>
+                            <td className="py-2 px-2 text-center font-mono text-slate-700">
+                              {p.mm !== undefined && String(p.mm).trim() !== '' ? p.mm : '0'}
+                            </td>
+                            <td className="py-2 px-2 text-center">
+                              <span className={`px-1.5 py-0.5 rounded border font-mono font-bold text-[10px] ${bucketCls}`}>
+                                {bucket}
+                              </span>
+                            </td>
+                            <td className="py-2 px-2 text-center font-black text-slate-900">
+                              {rank}
+                            </td>
+                          </>
+                        );
+                      })()}
                       <td className="py-2 px-2 text-center">
                         <span
                           className={`px-2 py-0.5 rounded font-mono font-black text-[11px] ${
                             activeFlag === 'Y'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-rose-500/20 text-rose-300'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-rose-50 text-rose-700'
                           }`}
                         >
                           {activeFlag}
@@ -1352,7 +1338,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                             type="button"
                             disabled={!isOnlineReady || isSubmitting}
                             onClick={() => onOpenEditItem(p._idx)}
-                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-yellow-400/20 hover:bg-yellow-400 text-yellow-300 hover:text-slate-950 font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-[#0b6bcb] text-amber-700 hover:text-white font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             Edit
                           </button>
@@ -1365,7 +1351,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
             </table>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1">
             {(() => {
               const total = filteredItemMaster.length;
               const maxPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -1374,14 +1360,14 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                 <>
                   <span>
                     Menampilkan {total === 0 ? 0 : (cur - 1) * PAGE_SIZE + 1}–{Math.min(cur * PAGE_SIZE, total)} dari{' '}
-                    <strong className="text-white">{total.toLocaleString('id-ID')}</strong> item master (Hal. {cur}/{maxPage})
+                    <strong className="text-slate-900">{total.toLocaleString('id-ID')}</strong> item master (Hal. {cur}/{maxPage})
                   </span>
                   <div className="flex gap-1.5">
                     <button
                       type="button"
                       disabled={cur <= 1}
                       onClick={() => setImPage(Math.max(1, cur - 1))}
-                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-bold"
+                      className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 font-bold"
                     >
                       &lsaquo; Prev
                     </button>
@@ -1389,7 +1375,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                       type="button"
                       disabled={cur >= maxPage}
                       onClick={() => setImPage(Math.min(maxPage, cur + 1))}
-                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-bold"
+                      className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 font-bold"
                     >
                       Next &rsaquo;
                     </button>
@@ -1408,23 +1394,23 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
           {!isViewer && (
             <form
               onSubmit={handleStartFormSubmit}
-              className="bg-[#111827] border border-yellow-500/40 rounded-2xl p-5 space-y-4"
+              className="bg-white border border-amber-300 rounded-lg p-5 space-y-4"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <span className="px-2.5 py-0.5 rounded bg-yellow-400/20 text-yellow-300 text-[10px] font-extrabold uppercase">
+                  <span className="px-2.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-extrabold uppercase">
                     FORM STOCK AWAL TAHUN ({yearLabel}) &bull; MASUK KE KOLOM START
                   </span>
-                  <h2 className="text-base font-extrabold text-white mt-1">
+                  <h2 className="text-base font-extrabold text-slate-900 mt-1">
                     Input / Koreksi Stock Awal Tahun (START QTY {yearLabel})
                   </h2>
-                  <p className="text-xs text-slate-400">
-                    Nilai yang disimpan di sini masuk langsung ke kolom <strong className="text-yellow-300">Start</strong> dan tetap terjaga saat update SOH Oracle harian.
+                  <p className="text-xs text-slate-500">
+                    Nilai yang disimpan di sini masuk langsung ke kolom <strong className="text-amber-700">Start</strong> dan tetap terjaga saat update SOH Oracle harian.
                   </p>
                 </div>
-                <div className="text-xs bg-[#0b1120] border border-slate-800 rounded-xl px-3 py-2 text-slate-300">
+                <div className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700">
                   Status Baseline Start:{' '}
-                  <strong className={appState.hasStartStock ? 'text-emerald-400' : 'text-amber-300'}>
+                  <strong className={appState.hasStartStock ? 'text-emerald-700' : 'text-amber-700'}>
                     {appState.hasStartStock ? 'Terkunci (Stock Awal Aktif)' : 'Belum Dikunci'}
                   </strong>
                 </div>
@@ -1442,7 +1428,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
                     Part Number *
                   </label>
                   <DataListInput
@@ -1463,7 +1449,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
                     Part Number Alternativ
                   </label>
                   <input
@@ -1471,11 +1457,11 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     value={stAltPn}
                     onChange={(e) => setStAltPn(e.target.value.toUpperCase())}
                     placeholder="Opsional..."
-                    className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-mono text-xs uppercase focus:outline-none focus:border-yellow-400"
+                    className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-mono text-xs uppercase focus:outline-none focus:border-[#0b6bcb]"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
                     Description *
                   </label>
                   <input
@@ -1484,12 +1470,12 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     value={stDesc}
                     onChange={(e) => setStDesc(e.target.value.toUpperCase())}
                     placeholder="Nama / Deskripsi Material..."
-                    className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-semibold text-xs uppercase focus:outline-none focus:border-yellow-400"
+                    className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-semibold text-xs uppercase focus:outline-none focus:border-[#0b6bcb]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
                     Material Category
                   </label>
                   <input
@@ -1497,11 +1483,11 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     value={stMatCat}
                     onChange={(e) => setStMatCat(e.target.value.toUpperCase())}
                     placeholder="Contoh: FILTER & SEPARATION"
-                    className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white text-xs uppercase focus:outline-none focus:border-yellow-400"
+                    className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 text-xs uppercase focus:outline-none focus:border-[#0b6bcb]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
                     Sub Inventory *
                   </label>
                   <select
@@ -1511,7 +1497,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                       setStSubinv(nextSub);
                       if (stPartNo.trim()) fillStartFormFromPart(stPartNo, nextSub);
                     }}
-                    className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-bold text-xs focus:outline-none focus:border-yellow-400"
+                    className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-bold text-xs focus:outline-none focus:border-[#0b6bcb]"
                   >
                     <option value="HUBWH">HUBWH</option>
                     <option value="BACKLOG">BACKLOG</option>
@@ -1520,7 +1506,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
                     Sub Locator
                   </label>
                   <input
@@ -1528,11 +1514,11 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     value={stLocator}
                     onChange={(e) => setStLocator(e.target.value.toUpperCase())}
                     placeholder="Contoh: 0101D0802"
-                    className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-mono text-xs uppercase focus:outline-none focus:border-yellow-400"
+                    className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-mono text-xs uppercase focus:outline-none focus:border-[#0b6bcb]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
                     Equipment
                   </label>
                   <DataListInput
@@ -1547,7 +1533,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
 
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-1">
                 <div className="w-full sm:w-56">
-                  <label className="block text-[11px] font-bold text-yellow-300 mb-1">
+                  <label className="block text-[11px] font-bold text-amber-700 mb-1">
                     START QTY {yearLabel} *
                   </label>
                   <input
@@ -1557,13 +1543,13 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     required
                     value={stQty}
                     onChange={(e) => setStQty(e.target.value)}
-                    className="w-full min-h-[44px] bg-[#0b1120] border border-yellow-500/60 rounded-xl px-3 text-yellow-300 font-mono font-black text-base focus:outline-none focus:border-yellow-400"
+                    className="w-full min-h-[44px] bg-slate-50 border border-amber-300 rounded-xl px-3 text-amber-700 font-mono font-black text-base focus:outline-none focus:border-[#0b6bcb]"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={isWriteLocked}
-                  className="min-h-[44px] px-6 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-extrabold text-xs shadow-lg"
+                  className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#0b6bcb] hover:bg-[#0959a8] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold text-xs shadow-lg"
                 >
                   {isSubmitting ? 'Menyimpan...' : !isOnlineReady ? 'Terkunci (Offline)' : 'Simpan Stock Awal ke Start'}
                 </button>
@@ -1572,15 +1558,15 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
           )}
 
           {/* Tabel Stock Awal Tahun (Exact 8 Capture Headers) */}
-          <div className="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
               <div>
-                <h3 className="text-base font-extrabold text-white">
+                <h3 className="text-base font-extrabold text-slate-900">
                   Tabel Stock Awal Tahun (START QTY {yearLabel})
                 </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Tampil: <strong className="text-white">{startStockRows.length}</strong> baris &bull; Total Start Qty:{' '}
-                  <strong className="text-yellow-300 font-mono">{totalStartQtySum.toLocaleString('id-ID')}</strong>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tampil: <strong className="text-slate-900">{startStockRows.length}</strong> baris &bull; Total Start Qty:{' '}
+                  <strong className="text-amber-700 font-mono">{totalStartQtySum.toLocaleString('id-ID')}</strong>
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1589,7 +1575,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   onChange={(e) =>
                     setStartSubFilter(e.target.value as 'ALL' | 'HUBWH' | 'BACKLOG' | 'GST01' | 'UNKNOWN')
                   }
-                  className="min-h-[40px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs font-bold text-white"
+                  className="min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 text-xs font-bold text-slate-900"
                 >
                   <option value="ALL">Sub Inventory: Semua</option>
                   <option value="HUBWH">HUBWH</option>
@@ -1602,7 +1588,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   value={startSearch}
                   onChange={(e) => setStartSearch(e.target.value)}
                   placeholder="Cari Part Number, Desc, Category, Equipment..."
-                  className="min-h-[40px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white w-60"
+                  className="min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 w-60"
                 />
                 <button
                   type="button"
@@ -1610,13 +1596,13 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     downloadDatasetTemplate('START_STOCK', appState);
                     showToast('Data/Template Stock Awal Tahun (.xlsx) diunduh.', 'success');
                   }}
-                  className="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200"
+                  className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-800"
                 >
                   Download Data/Template
                 </button>
                 {!isViewer && (
                   <>
-                    <label className={`min-h-[40px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center ${isWriteLocked ? 'opacity-45 cursor-not-allowed pointer-events-none' : 'cursor-pointer'}`}>
+                    <label className={`min-h-[40px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold flex items-center ${isWriteLocked ? 'opacity-45 cursor-not-allowed pointer-events-none' : 'cursor-pointer'}`}>
                       <span>{pendingStartFile ? pendingStartFile.name : 'Choose File Excel'}</span>
                       <input
                         key={startInputKey}
@@ -1645,7 +1631,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
               </div>
             </div>
 
-            <div className="overflow-x-auto border border-slate-800 rounded-xl max-h-[550px]">
+            <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[550px]">
               <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
                 <thead className="bg-[#0c4a6e] text-white sticky top-0 z-10">
                   <tr>
@@ -1660,17 +1646,17 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     {!isViewer && <th className="py-2.5 px-3 text-center">Aksi</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-slate-200">
                   {startStockRows.slice((startPage - 1) * PAGE_SIZE, startPage * PAGE_SIZE).map((r) => (
-                    <tr key={r.key} className="hover:bg-slate-800/60">
-                      <td className="py-2 px-3 font-mono font-bold text-white">{r.partNumber}</td>
-                      <td className="py-2 px-3 font-mono text-slate-300">{r.altPartNumber || '-'}</td>
-                      <td className="py-2 px-3 text-slate-200">{r.description}</td>
-                      <td className="py-2 px-3 text-sky-300 font-semibold">{r.materialCategory}</td>
-                      <td className="py-2 px-3 text-center font-bold text-emerald-300">{r.subinv}</td>
-                      <td className="py-2 px-3 font-mono text-slate-300">{r.subLocator || '-'}</td>
-                      <td className="py-2 px-3 text-slate-300">{r.equipment || '-'}</td>
-                      <td className="py-2 px-3 text-right font-mono font-black text-yellow-300 tabular-nums">
+                    <tr key={r.key} className="hover:bg-slate-100">
+                      <td className="py-2 px-3 font-mono font-bold text-slate-900">{r.partNumber}</td>
+                      <td className="py-2 px-3 font-mono text-slate-700">{r.altPartNumber || '-'}</td>
+                      <td className="py-2 px-3 text-slate-800">{r.description}</td>
+                      <td className="py-2 px-3 text-sky-700 font-semibold">{r.materialCategory}</td>
+                      <td className="py-2 px-3 text-center font-bold text-emerald-700">{r.subinv}</td>
+                      <td className="py-2 px-3 font-mono text-slate-700">{r.subLocator || '-'}</td>
+                      <td className="py-2 px-3 text-slate-700">{r.equipment || '-'}</td>
+                      <td className="py-2 px-3 text-right font-mono font-black text-amber-700 tabular-nums">
                         {r.startQty}
                       </td>
                       {!isViewer && (
@@ -1688,7 +1674,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                               setStQty(String(r.startQty));
                               showToast(`Data ${r.partNumber} (${r.subinv}) dimuat ke Form Start.`, 'info');
                             }}
-                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-yellow-400/20 hover:bg-yellow-400 text-yellow-300 hover:text-slate-950 font-bold text-[11px]"
+                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-[#0b6bcb] text-amber-700 hover:text-white font-bold text-[11px]"
                           >
                             Edit ke Form
                           </button>
@@ -1700,7 +1686,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
               </table>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1">
               {(() => {
                 const total = startStockRows.length;
                 const maxPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -1709,14 +1695,14 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   <>
                     <span>
                       Menampilkan {total === 0 ? 0 : (cur - 1) * PAGE_SIZE + 1}–{Math.min(cur * PAGE_SIZE, total)} dari{' '}
-                      <strong className="text-white">{total.toLocaleString('id-ID')}</strong> baris (Hal. {cur}/{maxPage})
+                      <strong className="text-slate-900">{total.toLocaleString('id-ID')}</strong> baris (Hal. {cur}/{maxPage})
                     </span>
                     <div className="flex gap-1.5">
                       <button
                         type="button"
                         disabled={cur <= 1}
                         onClick={() => setStartPage(Math.max(1, cur - 1))}
-                        className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-bold"
+                        className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 font-bold"
                       >
                         &lsaquo; Prev
                       </button>
@@ -1724,7 +1710,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                         type="button"
                         disabled={cur >= maxPage}
                         onClick={() => setStartPage(Math.min(maxPage, cur + 1))}
-                        className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-bold"
+                        className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 font-bold"
                       >
                         Next &rsaquo;
                       </button>
@@ -1739,24 +1725,24 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
 
       {/* SUB-TAB 4: PR-GR FORMAT TABLE (53 EXACT ORACLE COLUMNS + COMPACT TOGGLE) */}
       {subTab === 'PRGR' && (
-        <div className="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-extrabold text-white">Tabel Data Procurement PR-GR</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Menampilkan seluruh kolom PR-GR sesuai file Excel Oracle (<code className="text-yellow-300">Bu Name</code> s/d{' '}
-                <code className="text-yellow-300">Total Days</code>).
+              <h2 className="text-base font-extrabold text-slate-900">Tabel Data Procurement PR-GR</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Menampilkan seluruh kolom PR-GR sesuai file Excel Oracle (<code className="text-amber-700">Bu Name</code> s/d{' '}
+                <code className="text-amber-700">Total Days</code>).
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="bg-[#0b1120] border border-slate-700 rounded-xl p-1 flex items-center gap-1">
+              <div className="bg-slate-50 border border-slate-300 rounded-xl p-1 flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setPrgrViewMode('FULL')}
                   className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition ${
                     prgrViewMode === 'FULL'
                       ? 'bg-amber-500 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
+                      : 'text-slate-700 hover:text-slate-900'
                   }`}
                 >
                   Format Excel (53 Kolom)
@@ -1766,8 +1752,8 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   onClick={() => setPrgrViewMode('COMPACT')}
                   className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition ${
                     prgrViewMode === 'COMPACT'
-                      ? 'bg-yellow-400 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-[#0b6bcb] text-white'
+                      : 'text-slate-700 hover:text-slate-900'
                   }`}
                 >
                   Ringkas (12 Kolom)
@@ -1778,7 +1764,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                 value={prgrSearch}
                 onChange={(e) => setPrgrSearch(e.target.value)}
                 placeholder="Cari PO, MSR, PR, Item, Supplier..."
-                className="min-h-[40px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white w-60"
+                className="min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 w-60"
               />
               <button
                 type="button"
@@ -1786,7 +1772,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   downloadDatasetTemplate('PRGR', appState);
                   showToast('Data/Template PR-GR (.xlsx) berhasil diunduh.', 'success');
                 }}
-                className="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200"
+                className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-800"
               >
                 Download Data/Template
               </button>
@@ -1804,9 +1790,9 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
           />
 
           {prgrViewMode === 'FULL' ? (
-            <div className="overflow-x-auto border border-slate-800 rounded-xl max-h-[600px]">
+            <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[600px]">
               <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
-                <thead className="bg-slate-900 text-slate-200 sticky top-0 z-10">
+                <thead className="bg-slate-50 text-slate-800 sticky top-0 z-10">
                   <tr>
                     <th className="py-2.5 px-3">Bu Name</th>
                     <th className="py-2.5 px-3">PR Number</th>
@@ -1864,39 +1850,39 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     {!isViewer && <th className="py-2.5 px-3 text-center">Aksi</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-slate-200">
                   {filteredPRGR.slice((prgrPage - 1) * PAGE_SIZE, prgrPage * PAGE_SIZE).map((r) => (
-                    <tr key={`${r.poNumber}-${r.itemNumber}-${r._idx}`} className="hover:bg-slate-800/60">
+                    <tr key={`${r.poNumber}-${r.itemNumber}-${r._idx}`} className="hover:bg-slate-100">
                       <td className="py-2 px-3">{r.buName || 'SMA_GAG'}</td>
-                      <td className="py-2 px-3 font-mono font-bold text-yellow-400">{r.prNumber || '-'}</td>
-                      <td className="py-2 px-3 font-mono text-slate-300">{r.msrNumber || '-'}</td>
+                      <td className="py-2 px-3 font-mono font-bold text-amber-700">{r.prNumber || '-'}</td>
+                      <td className="py-2 px-3 font-mono text-slate-700">{r.msrNumber || '-'}</td>
                       <td className="py-2 px-3">{r.msrStatus || (r.poNumber ? 'Closed' : 'PR Processed')}</td>
                       <td className="py-2 px-3 font-mono">{formatDisplayDate(r.msrCreationDate || r.approvedDate)}</td>
                       <td className="py-2 px-3 font-mono">{formatDisplayDate(r.msrApprovedDate || r.approvedDate)}</td>
                       <td className="py-2 px-3">{r.msrType || 'Regular'}</td>
-                      <td className="py-2 px-3 font-mono font-bold text-sky-400">{r.itemNumber}</td>
-                      <td className="py-2 px-3 text-slate-200">{r.description}</td>
-                      <td className="py-2 px-3 text-slate-300">{r.prDesc || r.remarks || '-'}</td>
+                      <td className="py-2 px-3 font-mono font-bold text-sky-700">{r.itemNumber}</td>
+                      <td className="py-2 px-3 text-slate-800">{r.description}</td>
+                      <td className="py-2 px-3 text-slate-700">{r.prDesc || r.remarks || '-'}</td>
                       <td className="py-2 px-2">{r.franco || 'GAG'}</td>
                       <td className="py-2 px-2 text-right font-mono tabular-nums">{r.prQty ?? r.qtyPo}</td>
                       <td className="py-2 px-3 font-mono">{formatDisplayDate(r.prCreationDate || r.approvedDate)}</td>
                       <td className="py-2 px-3 font-mono">{formatDisplayDate(r.approvedDate)}</td>
                       <td className="py-2 px-3">{r.prLineStatus || 'APPROVED'}</td>
-                      <td className="py-2 px-2 text-center font-bold text-amber-300">{r.priority}</td>
+                      <td className="py-2 px-2 text-center font-bold text-amber-700">{r.priority}</td>
                       <td className="py-2 px-3 font-mono">{formatDisplayDate(r.ultimateDestDate || r.approvedDate)}</td>
                       <td className="py-2 px-3">{r.deliverToLocation || 'GAG - C0013W1'}</td>
                       <td className="py-2 px-3">{r.requester || 'INV GAG LOGISTIC'}</td>
                       <td className="py-2 px-3">{r.equip || '-'}</td>
                       <td className="py-2 px-3 font-bold">{r.dept}</td>
-                      <td className="py-2 px-3 font-mono font-bold text-white">{r.poNumber || '-'}</td>
-                      <td className="py-2 px-3 text-slate-200">{r.supplier || '-'}</td>
+                      <td className="py-2 px-3 font-mono font-bold text-slate-900">{r.poNumber || '-'}</td>
+                      <td className="py-2 px-3 text-slate-800">{r.supplier || '-'}</td>
                       <td className="py-2 px-2">{r.top || '60 Hari'}</td>
                       <td className="py-2 px-2 font-bold">
                         <span
                           className={`px-2 py-0.5 rounded text-[11px] ${
                             r.isOpen
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : 'bg-emerald-500/20 text-emerald-300'
+                              ? 'bg-amber-50 text-amber-700'
+                              : 'bg-emerald-50 text-emerald-700'
                           }`}
                         >
                           {r.poStatus || (r.isOpen ? 'OPEN' : 'CLOSED')}
@@ -1921,12 +1907,12 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                       <td className="py-2 px-3 font-mono">{formatDisplayDate(r.dateOfSupply)}</td>
                       <td className="py-2 px-3 font-mono">{formatDisplayDate(r.expectedDeliveryDate)}</td>
                       <td className="py-2 px-3">{r.brand || '-'}</td>
-                      <td className="py-2 px-2 text-right font-mono font-bold text-amber-300 tabular-nums">
+                      <td className="py-2 px-2 text-right font-mono font-bold text-amber-700 tabular-nums">
                         {r.realQtyOpen}
                       </td>
                       <td className="py-2 px-2 text-right font-mono tabular-nums">{r.cancelQty || 0}</td>
                       <td className="py-2 px-3 font-mono">{formatDisplayDate(r.canceledDate)}</td>
-                      <td className="py-2 px-2 text-right font-mono text-emerald-300 tabular-nums">
+                      <td className="py-2 px-2 text-right font-mono text-emerald-700 tabular-nums">
                         {r.receivedQty}
                       </td>
                       <td className="py-2 px-3 font-mono">{r.receiptNumber || '-'}</td>
@@ -1946,7 +1932,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                             type="button"
                             disabled={!isOnlineReady || isSubmitting}
                             onClick={() => onOpenEditPRGR(r._idx)}
-                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-yellow-400/20 hover:bg-yellow-400 text-yellow-300 hover:text-slate-950 font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-[#0b6bcb] text-amber-700 hover:text-white font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             Edit
                           </button>
@@ -1958,9 +1944,9 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
               </table>
             </div>
           ) : (
-            <div className="overflow-x-auto border border-slate-800 rounded-xl max-h-[600px]">
+            <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[600px]">
               <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
-                <thead className="bg-slate-900 text-slate-300 sticky top-0 z-10">
+                <thead className="bg-slate-50 text-slate-700 sticky top-0 z-10">
                   <tr>
                     <th className="py-2.5 px-3">PO NUMBER</th>
                     <th className="py-2.5 px-3">MSR NUMBER</th>
@@ -1977,20 +1963,20 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     {!isViewer && <th className="py-2.5 px-3 text-center">Aksi</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-slate-200">
                   {filteredPRGR.slice((prgrPage - 1) * PAGE_SIZE, prgrPage * PAGE_SIZE).map((r) => (
-                    <tr key={`${r.poNumber}-${r.itemNumber}-${r._idx}`} className="hover:bg-slate-800/60">
-                      <td className="py-2.5 px-3 font-mono font-bold text-white">{r.poNumber}</td>
-                      <td className="py-2.5 px-3 font-mono text-slate-300">{r.msrNumber}</td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-yellow-400">{r.prNumber}</td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-sky-400">{r.itemNumber}</td>
-                      <td className="py-2.5 px-3 text-slate-200">{r.description}</td>
-                      <td className="py-2.5 px-2 text-center font-bold text-amber-300">P{r.priority}</td>
+                    <tr key={`${r.poNumber}-${r.itemNumber}-${r._idx}`} className="hover:bg-slate-100">
+                      <td className="py-2.5 px-3 font-mono font-bold text-slate-900">{r.poNumber}</td>
+                      <td className="py-2.5 px-3 font-mono text-slate-700">{r.msrNumber}</td>
+                      <td className="py-2.5 px-3 font-mono font-bold text-amber-700">{r.prNumber}</td>
+                      <td className="py-2.5 px-3 font-mono font-bold text-sky-700">{r.itemNumber}</td>
+                      <td className="py-2.5 px-3 text-slate-800">{r.description}</td>
+                      <td className="py-2.5 px-2 text-center font-bold text-amber-700">P{r.priority}</td>
                       <td className="py-2.5 px-2 font-bold">{r.dept}</td>
                       <td className="py-2.5 px-2">{r.equip}</td>
                       <td className="py-2.5 px-2 font-mono">{formatDisplayDate(r.approvedDateFirst || r.approvedDate)}</td>
                       <td className="py-2.5 px-2 text-right font-mono tabular-nums">{r.qtyPo}</td>
-                      <td className="py-2.5 px-2 text-right font-mono font-bold text-amber-300 tabular-nums">
+                      <td className="py-2.5 px-2 text-right font-mono font-bold text-amber-700 tabular-nums">
                         {r.realQtyOpen}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums">{formatIDR(r.unitCost)}</td>
@@ -2000,7 +1986,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                             type="button"
                             disabled={!isOnlineReady || isSubmitting}
                             onClick={() => onOpenEditPRGR(r._idx)}
-                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-yellow-400/20 hover:bg-yellow-400 text-yellow-300 hover:text-slate-950 font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-[#0b6bcb] text-amber-700 hover:text-white font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             Edit
                           </button>
@@ -2013,7 +1999,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1">
             {(() => {
               const total = filteredPRGR.length;
               const maxPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -2022,14 +2008,14 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                 <>
                   <span>
                     Menampilkan {total === 0 ? 0 : (cur - 1) * PAGE_SIZE + 1}–{Math.min(cur * PAGE_SIZE, total)} dari{' '}
-                    <strong className="text-white">{total.toLocaleString('id-ID')}</strong> baris PR-GR (Hal. {cur}/{maxPage})
+                    <strong className="text-slate-900">{total.toLocaleString('id-ID')}</strong> baris PR-GR (Hal. {cur}/{maxPage})
                   </span>
                   <div className="flex gap-1.5">
                     <button
                       type="button"
                       disabled={cur <= 1}
                       onClick={() => setPrgrPage(Math.max(1, cur - 1))}
-                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-bold"
+                      className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 font-bold"
                     >
                       &lsaquo; Prev
                     </button>
@@ -2037,7 +2023,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                       type="button"
                       disabled={cur >= maxPage}
                       onClick={() => setPrgrPage(Math.min(maxPage, cur + 1))}
-                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-bold"
+                      className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 font-bold"
                     >
                       Next &rsaquo;
                     </button>
@@ -2051,11 +2037,11 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
 
       {/* SUB-TAB 5: MASTER EQUIPMENT */}
       {subTab === 'EQUIPMENT' && (
-        <div className="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-extrabold text-white">Master Equipment Site GAG</h2>
-              <p className="text-xs text-slate-400">
+              <h2 className="text-base font-extrabold text-slate-900">Master Equipment Site GAG</h2>
+              <p className="text-xs text-slate-500">
                 Data Equipment tersimpan permanen dan dapat diperbarui lewat fitur tambah/edit atau import Excel.
               </p>
             </div>
@@ -2065,18 +2051,18 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                 value={equipSearch}
                 onChange={(e) => setEquipSearch(e.target.value)}
                 placeholder="Cari Kode, Unit No, Model..."
-                className="min-h-[42px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white w-52"
+                className="min-h-[42px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 w-52"
               />
               <button
                 type="button"
                 onClick={() => downloadDatasetTemplate('EQUIPMENT', appState)}
-                className="min-h-[42px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200"
+                className="min-h-[42px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-800"
               >
                 Download Data/Template
               </button>
               {!isViewer && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className={`min-h-[42px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center ${isWriteLocked ? 'opacity-45 cursor-not-allowed pointer-events-none' : 'cursor-pointer'}`}>
+                  <label className={`min-h-[42px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold flex items-center ${isWriteLocked ? 'opacity-45 cursor-not-allowed pointer-events-none' : 'cursor-pointer'}`}>
                     <span>{pendingEquipFile ? pendingEquipFile.name : 'Choose File Excel'}</span>
                     <input
                       key={equipInputKey}
@@ -2104,7 +2090,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     type="button"
                     disabled={isWriteLocked}
                     onClick={() => openEquipForm('ADD')}
-                    className="min-h-[42px] px-3.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-extrabold text-xs"
+                    className="min-h-[42px] px-3.5 rounded-xl bg-[#0b6bcb] hover:bg-[#0959a8] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold text-xs"
                   >
                     + Tambah Equipment
                   </button>
@@ -2123,9 +2109,9 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
             onConnectCloud={onConnectCloud}
           />
 
-          <div className="overflow-x-auto border border-slate-800 rounded-xl">
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-900 text-slate-300">
+              <thead className="bg-slate-50 text-slate-700">
                 <tr>
                   <th className="py-2.5 px-3">Equip Code</th>
                   <th className="py-2.5 px-3">Eq. Number</th>
@@ -2136,14 +2122,14 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   {!isViewer && <th className="py-2.5 px-3 text-center">Aksi</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="divide-y divide-slate-200">
                 {filteredEquip.map((eq) => (
-                  <tr key={`${eq.code}-${eq._idx}`} className="hover:bg-slate-800/60">
-                    <td className="py-2.5 px-3 font-mono font-bold text-yellow-400">{eq.code}</td>
-                    <td className="py-2.5 px-3 font-bold text-white">{eq.unitNo}</td>
-                    <td className="py-2.5 px-3 font-mono text-emerald-300">{eq.newEqNo || '-'}</td>
-                    <td className="py-2.5 px-3 font-mono text-sky-300">{eq.oracleNumber || '-'}</td>
-                    <td className="py-2.5 px-3 text-slate-300">{eq.model}</td>
+                  <tr key={`${eq.code}-${eq._idx}`} className="hover:bg-slate-100">
+                    <td className="py-2.5 px-3 font-mono font-bold text-amber-700">{eq.code}</td>
+                    <td className="py-2.5 px-3 font-bold text-slate-900">{eq.unitNo}</td>
+                    <td className="py-2.5 px-3 font-mono text-emerald-700">{eq.newEqNo || '-'}</td>
+                    <td className="py-2.5 px-3 font-mono text-sky-700">{eq.oracleNumber || '-'}</td>
+                    <td className="py-2.5 px-3 text-slate-700">{eq.model}</td>
                     <td className="py-2.5 px-3 font-bold">{eq.dept || 'PROD'}</td>
                     {!isViewer && (
                       <td className="py-2.5 px-3 text-center">
@@ -2151,7 +2137,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                           type="button"
                           disabled={isWriteLocked}
                           onClick={() => openEquipForm('EDIT', eq._idx)}
-                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-yellow-400/20 hover:bg-yellow-400 text-yellow-300 hover:text-slate-950 font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-[#0b6bcb] text-amber-700 hover:text-white font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           Edit
                         </button>
@@ -2167,11 +2153,11 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
 
       {/* SUB-TAB 6: MASTER KARYAWAN */}
       {subTab === 'EMPLOYEE' && (
-        <div className="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-extrabold text-white">Master Karyawan PT Samudera Mulia Abadi</h2>
-              <p className="text-xs text-slate-400">
+              <h2 className="text-base font-extrabold text-slate-900">Master Karyawan PT Samudera Mulia Abadi</h2>
+              <p className="text-xs text-slate-500">
                 Data Karyawan tersimpan permanen dan dapat diperbarui lewat fitur tambah/edit atau import Excel.
               </p>
             </div>
@@ -2181,18 +2167,18 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                 value={empSearch}
                 onChange={(e) => setEmpSearch(e.target.value)}
                 placeholder="Cari Nama, ID SMA, SMAG..."
-                className="min-h-[42px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white w-52"
+                className="min-h-[42px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 w-52"
               />
               <button
                 type="button"
                 onClick={() => downloadDatasetTemplate('EMPLOYEE', appState)}
-                className="min-h-[42px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200"
+                className="min-h-[42px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-800"
               >
                 Download Data/Template
               </button>
               {!isViewer && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className={`min-h-[42px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center ${isWriteLocked ? 'opacity-45 cursor-not-allowed pointer-events-none' : 'cursor-pointer'}`}>
+                  <label className={`min-h-[42px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold flex items-center ${isWriteLocked ? 'opacity-45 cursor-not-allowed pointer-events-none' : 'cursor-pointer'}`}>
                     <span>{pendingEmpFile ? pendingEmpFile.name : 'Choose File Excel'}</span>
                     <input
                       key={empInputKey}
@@ -2220,7 +2206,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                     type="button"
                     disabled={isWriteLocked}
                     onClick={() => openEmpForm('ADD')}
-                    className="min-h-[42px] px-3.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-extrabold text-xs"
+                    className="min-h-[42px] px-3.5 rounded-xl bg-[#0b6bcb] hover:bg-[#0959a8] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold text-xs"
                   >
                     + Tambah Karyawan
                   </button>
@@ -2239,9 +2225,9 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
             onConnectCloud={onConnectCloud}
           />
 
-          <div className="overflow-x-auto border border-slate-800 rounded-xl">
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-900 text-slate-300">
+              <thead className="bg-slate-50 text-slate-700">
                 <tr>
                   <th className="py-2.5 px-3">ID SMAG</th>
                   <th className="py-2.5 px-3">ID SMA</th>
@@ -2250,12 +2236,12 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                   {!isViewer && <th className="py-2.5 px-3 text-center">Aksi</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="divide-y divide-slate-200">
                 {filteredEmployees.map((emp) => (
-                  <tr key={`${emp.smaId}-${emp._idx}`} className="hover:bg-slate-800/60">
-                    <td className="py-2.5 px-3 font-mono text-sky-400 font-bold">{emp.smagId || '-'}</td>
-                    <td className="py-2.5 px-3 font-mono text-emerald-400 font-bold">{emp.smaId}</td>
-                    <td className="py-2.5 px-3 font-bold text-white">{emp.name}</td>
+                  <tr key={`${emp.smaId}-${emp._idx}`} className="hover:bg-slate-100">
+                    <td className="py-2.5 px-3 font-mono text-sky-700 font-bold">{emp.smagId || '-'}</td>
+                    <td className="py-2.5 px-3 font-mono text-emerald-700 font-bold">{emp.smaId}</td>
+                    <td className="py-2.5 px-3 font-bold text-slate-900">{emp.name}</td>
                     <td className="py-2.5 px-3 font-bold">{emp.dept}</td>
                     {!isViewer && (
                       <td className="py-2.5 px-3 text-center">
@@ -2263,7 +2249,7 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
                           type="button"
                           disabled={isWriteLocked}
                           onClick={() => openEmpForm('EDIT', emp._idx)}
-                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-yellow-400/20 hover:bg-yellow-400 text-yellow-300 hover:text-slate-950 font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-[#0b6bcb] text-amber-700 hover:text-white font-bold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           Edit
                         </button>
@@ -2279,97 +2265,97 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
 
       {/* MODAL ADD / EDIT EQUIPMENT */}
       {equipModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
-            <div className="bg-slate-900 px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-yellow-400">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-300 rounded-lg shadow-md max-w-md w-full overflow-hidden">
+            <div className="bg-slate-50 px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-amber-700">
                 {equipModal.mode === 'ADD' ? 'Tambah Equipment Baru' : 'Edit Equipment'}
               </h3>
               <button
                 type="button"
                 onClick={() => setEquipModal(null)}
-                className="min-h-[36px] min-w-[36px] rounded-xl bg-slate-800 text-slate-300 font-bold"
+                className="min-h-[36px] min-w-[36px] rounded-xl bg-slate-100 text-slate-700 font-bold"
               >
                 &times;
               </button>
             </div>
             <form onSubmit={handleEquipSubmit} className="p-5 space-y-3">
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">Equip Code *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Equip Code *</label>
                 <input
                   type="text"
                   required
                   value={eqCode}
                   onChange={(e) => setEqCode(e.target.value.toUpperCase())}
                   placeholder="Contoh: EX020099"
-                  className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-mono uppercase"
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-mono uppercase"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">Eq. Number / Unit Number *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Eq. Number / Unit Number *</label>
                 <input
                   type="text"
                   required
                   value={eqUnitNo}
                   onChange={(e) => setEqUnitNo(e.target.value.toUpperCase())}
                   placeholder="Contoh: EX-235"
-                  className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-bold uppercase"
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-bold uppercase"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">New Eq. Number</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">New Eq. Number</label>
                   <input
                     type="text"
                     value={eqNewEqNo}
                     onChange={(e) => setEqNewEqNo(e.target.value.toUpperCase())}
                     placeholder="Contoh: EX-3001"
-                    className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-mono uppercase"
+                    className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-mono uppercase"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">Oracle Number</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Oracle Number</label>
                   <input
                     type="text"
                     value={eqOracleNumber}
                     onChange={(e) => setEqOracleNumber(e.target.value.toUpperCase())}
                     placeholder="Contoh: ORC-EX235"
-                    className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-mono uppercase"
+                    className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-mono uppercase"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">Model / Tipe</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Model / Tipe</label>
                 <input
                   type="text"
                   value={eqModel}
                   onChange={(e) => setEqModel(e.target.value.toUpperCase())}
                   placeholder="Contoh: VOLVO EC480DL"
-                  className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white uppercase"
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 uppercase"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">Dept</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Dept</label>
                 <input
                   type="text"
                   value={eqDept}
                   onChange={(e) => setEqDept(e.target.value.toUpperCase())}
                   placeholder="PROD / MNTC"
-                  className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white uppercase"
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 uppercase"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEquipModal(null)}
-                  className="min-h-[44px] px-4 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold"
+                  className="min-h-[44px] px-4 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={!isOnlineReady || isSubmitting}
-                  className="min-h-[44px] px-4 rounded-xl bg-yellow-400 hover:bg-yellow-300 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-xs font-extrabold"
+                  className="min-h-[44px] px-4 rounded-xl bg-[#0b6bcb] hover:bg-[#0959a8] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-extrabold"
                 >
                   {isSubmitting ? 'Menyimpan...' : !isOnlineReady ? 'Terkunci (Offline)' : 'Simpan Equipment'}
                 </button>
@@ -2381,16 +2367,16 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
 
       {/* MODAL ADD / EDIT KARYAWAN */}
       {empModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
-            <div className="bg-slate-900 px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-yellow-400">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-300 rounded-lg shadow-md max-w-md w-full overflow-hidden">
+            <div className="bg-slate-50 px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-amber-700">
                 {empModal.mode === 'ADD' ? 'Tambah Karyawan PT SMA Baru' : 'Edit Data Karyawan'}
               </h3>
               <button
                 type="button"
                 onClick={() => setEmpModal(null)}
-                className="min-h-[36px] min-w-[36px] rounded-xl bg-slate-800 text-slate-300 font-bold"
+                className="min-h-[36px] min-w-[36px] rounded-xl bg-slate-100 text-slate-700 font-bold"
               >
                 &times;
               </button>
@@ -2398,61 +2384,61 @@ export const MonitoringAndMasterTab: React.FC<MonitoringAndMasterTabProps> = ({
             <form onSubmit={handleEmpSubmit} className="p-5 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">ID SMAG</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">ID SMAG</label>
                   <input
                     type="text"
                     value={emSmag}
                     onChange={(e) => setEmSmag(e.target.value.toUpperCase())}
                     placeholder="SMAG0450"
-                    className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-mono uppercase"
+                    className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-mono uppercase"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">ID SMA *</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">ID SMA *</label>
                   <input
                     type="text"
                     required
                     value={emSma}
                     onChange={(e) => setEmSma(e.target.value.toUpperCase())}
                     placeholder="SMA2001599"
-                    className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-mono uppercase"
+                    className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-mono uppercase"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">Nama Lengkap Karyawan *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap Karyawan *</label>
                 <input
                   type="text"
                   required
                   value={emName}
                   onChange={(e) => setEmName(e.target.value.toUpperCase())}
                   placeholder="Contoh: MUH. RISAL"
-                  className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-bold uppercase"
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-bold uppercase"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">Departemen *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Departemen *</label>
                 <input
                   type="text"
                   required
                   value={emDept}
                   onChange={(e) => setEmDept(e.target.value.toUpperCase())}
                   placeholder="MNTC / PROD / LGTC"
-                  className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-bold uppercase"
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-bold uppercase"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEmpModal(null)}
-                  className="min-h-[44px] px-4 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold"
+                  className="min-h-[44px] px-4 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={!isOnlineReady || isSubmitting}
-                  className="min-h-[44px] px-4 rounded-xl bg-yellow-400 hover:bg-yellow-300 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 text-xs font-extrabold"
+                  className="min-h-[44px] px-4 rounded-xl bg-[#0b6bcb] hover:bg-[#0959a8] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-extrabold"
                 >
                   {isSubmitting ? 'Menyimpan...' : !isOnlineReady ? 'Terkunci (Offline)' : 'Simpan Karyawan'}
                 </button>

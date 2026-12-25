@@ -1,17 +1,19 @@
 import type { User } from 'firebase/auth';
-import { WORKSPACE_ID, auth, authFetch } from '../firebase';
+import { WORKSPACE_ID, auth, authFetch, clearOperatorSessionToken } from '../firebase';
 import type {
   AppState,
   AuditLog,
+  FuelModuleState,
   GITransaction,
   GRTransaction,
+  LubricantModuleState,
   ModuleKey,
   ModuleUpdateInfo,
   TandaTerimaRecord,
   UserAccount,
+  WorkspaceExtraModulesData,
   WorkspaceModuleUpdates,
 } from '../types/warehouse';
-import { hashPin } from './pinSecurity';
 
 export interface CloudWorkspaceMeta {
   workspaceId: string;
@@ -50,6 +52,14 @@ export interface CloudRegisteredUser {
   email: string;
   displayName?: string;
   isAdmin?: boolean;
+}
+
+export interface AtomicModulesSyncPayload {
+  lubricantData?: LubricantModuleState;
+  fuelData?: FuelModuleState;
+  extraData?: WorkspaceExtraModulesData;
+  moduleKey?: 'lubricant' | 'fuel' | 'extra';
+  moduleMeta?: ModuleUpdateInfo;
 }
 
 export const CHUNK_SIZE_PARTS = 280;
@@ -112,9 +122,16 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
     }
   }
   if (!res.ok) {
+    const obj = data && typeof data === 'object' ? (data as { error?: unknown; code?: unknown }) : null;
+    if (res.status === 401 && obj?.code === 'OPERATOR_SESSION_EXPIRED') {
+      clearOperatorSessionToken();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('scm-operator-expired'));
+      }
+    }
     const msg =
-      data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
-        ? String((data as { error: string }).error)
+      obj && typeof obj.error === 'string'
+        ? obj.error
         : `Permintaan server gagal (HTTP ${res.status}).`;
     throw new Error(msg);
   }
@@ -166,6 +183,8 @@ export async function ensureGoogleUserProfileAndAccess(
   isBootstrappedAdmin: boolean;
   email: string;
   workspaceExists: boolean;
+  operatorCount: number;
+  hasSupervisorPin: boolean;
 }> {
   const res = await apiJson<{
     authorized: boolean;
@@ -173,6 +192,8 @@ export async function ensureGoogleUserProfileAndAccess(
     isBootstrappedAdmin: boolean;
     email: string;
     workspaceExists: boolean;
+    operatorCount?: number;
+    hasSupervisorPin?: boolean;
   }>('/api/auth/access');
   return {
     authorized: Boolean(res.authorized),
@@ -180,7 +201,59 @@ export async function ensureGoogleUserProfileAndAccess(
     isBootstrappedAdmin: Boolean(res.isBootstrappedAdmin),
     email: String(res.email || '').toLowerCase(),
     workspaceExists: Boolean(res.workspaceExists),
+    operatorCount: Number(res.operatorCount) || 0,
+    hasSupervisorPin: Boolean(res.hasSupervisorPin),
   };
+}
+
+export async function bootstrapAdminOnServer(
+  adminPassword: string,
+  supervisorPin: string,
+  adminName?: string
+): Promise<{ ok: boolean; user: UserAccount; operatorToken: string }> {
+  return apiJson<{ ok: boolean; user: UserAccount; operatorToken: string }>('/api/auth/bootstrap-admin', {
+    method: 'POST',
+    body: JSON.stringify({
+      adminPassword: String(adminPassword || '').trim(),
+      supervisorPin: String(supervisorPin || '').trim(),
+      adminName: adminName ? String(adminName).trim() : undefined,
+    }),
+  });
+}
+
+export async function operatorLoginOnServer(
+  username: string,
+  password: string
+): Promise<{ ok: boolean; user: UserAccount; operatorToken: string }> {
+  return apiJson<{ ok: boolean; user: UserAccount; operatorToken: string }>('/api/auth/operator-login', {
+    method: 'POST',
+    body: JSON.stringify({
+      username: String(username || '').trim().toLowerCase(),
+      password: String(password || '').trim(),
+    }),
+  });
+}
+
+export async function verifySupervisorPinOnServer(pin: string): Promise<void> {
+  await apiJson<{ ok: boolean }>('/api/security/verify-pin', {
+    method: 'POST',
+    body: JSON.stringify({ pin: String(pin || '').trim() }),
+  });
+}
+
+export async function changeSupervisorPinOnServer(
+  oldPin: string,
+  newPin: string,
+  moduleMeta?: ModuleUpdateInfo
+): Promise<void> {
+  await apiJson<{ ok: boolean }>('/api/security/pin', {
+    method: 'PUT',
+    body: JSON.stringify({
+      oldPin: String(oldPin || '').trim(),
+      newPin: String(newPin || '').trim(),
+      moduleMeta,
+    }),
+  });
 }
 
 export async function checkWorkspaceExists(): Promise<boolean> {
@@ -231,13 +304,23 @@ export async function loadAllAuthorizedEmails(): Promise<CloudAuthorizedEmail[]>
 }
 
 export async function loadAllOperatorAccounts(): Promise<UserAccount[]> {
-  const res = await apiJson<{ items: UserAccount[] }>('/api/operators');
+  const res = await apiJson<{
+    items: Array<{
+      username: string;
+      name: string;
+      role: string;
+      shift: string;
+      hasPin?: boolean;
+      signatureUrl?: string;
+    }>;
+  }>('/api/operators');
   return (Array.isArray(res.items) ? res.items : []).map((v) => ({
     username: String(v.username || ''),
     name: String(v.name || ''),
     role: (v.role || 'Admin Logistic') as UserAccount['role'],
     shift: String(v.shift || 'DAY SHIFT'),
-    pin: String(v.pin || '1111'),
+    pin: '',
+    hasPin: Boolean(v.hasPin),
     signatureUrl: v.signatureUrl ? String(v.signatureUrl) : undefined,
   }));
 }
@@ -270,8 +353,8 @@ export async function loadSingleWorkspaceDoc<T>(colName: string, _docId: string)
     return (await res.json()) as T;
   }
   if (colName === 'security_settings') {
-    const res = await apiJson<{ supervisorPin: string }>('/api/security/pin');
-    return { supervisorPin: res.supervisorPin } as unknown as T;
+    const res = await apiJson<{ configured?: boolean }>('/api/security/pin');
+    return { configured: Boolean(res.configured) } as unknown as T;
   }
   if (colName === 'workspace_media') {
     const res = await apiJson<{ crewPhoto: string }>('/api/workspace/media');
@@ -285,14 +368,16 @@ async function replaceDatasetBatched<T>(
   items: T[],
   onBatchDone?: (rowsSent: number) => void
 ): Promise<void> {
+  const replaceToken = `${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
   if (items.length === 0) {
     await apiJson(`/api/dataset/${kind}/replace`, {
       method: 'POST',
-      body: JSON.stringify({ mode: 'init', items: [] }),
+      body: JSON.stringify({ mode: 'init', items: [], replaceToken }),
     });
     await apiJson(`/api/dataset/${kind}/replace`, {
       method: 'POST',
-      body: JSON.stringify({ mode: 'finalize', items: [] }),
+      body: JSON.stringify({ mode: 'finalize', items: [], replaceToken }),
     });
     return;
   }
@@ -302,14 +387,14 @@ async function replaceDatasetBatched<T>(
     const mode = i === 0 ? 'init' : 'append';
     await apiJson(`/api/dataset/${kind}/replace`, {
       method: 'POST',
-      body: JSON.stringify({ mode, items: stripUndefinedDeep(slice) }),
+      body: JSON.stringify({ mode, items: stripUndefinedDeep(slice), replaceToken }),
     });
     onBatchDone?.(slice.length);
   }
 
   await apiJson(`/api/dataset/${kind}/replace`, {
     method: 'POST',
-    body: JSON.stringify({ mode: 'finalize', items: [] }),
+    body: JSON.stringify({ mode: 'finalize', items: [], replaceToken }),
   });
 }
 
@@ -364,7 +449,7 @@ export async function pushFullStateToCloud(
   state: AppState,
   _uid: string,
   crewPhoto?: string | null,
-  isCloudAdmin = false,
+  _isCloudAdmin = false,
   actorName = 'SYSTEM',
   options?: {
     isInitialBootstrap?: boolean;
@@ -441,25 +526,6 @@ export async function pushFullStateToCloud(
     moduleUpdates: fullModuleUpdates,
   });
 
-  if (isCloudAdmin) {
-    report('Menyimpan PIN & Akun Operator...');
-    const hashedSupPin = await hashPin(state.supervisorPin || '2026');
-    const hashedUsers = await Promise.all(
-      state.users.map(async (u) => ({
-        username: sanitizeDocId(u.username.toLowerCase(), 'user').slice(0, 64),
-        name: String(u.name || u.username).slice(0, 120),
-        role: String(u.role || 'Admin Logistic').slice(0, 64),
-        shift: String(u.shift || 'DAY SHIFT').slice(0, 40),
-        pin: String(await hashPin(u.pin || '1111')).slice(0, 128),
-        signatureUrl: u.signatureUrl ? String(u.signatureUrl) : '',
-      }))
-    );
-    await apiJson('/api/security/pin', {
-      method: 'PUT',
-      body: JSON.stringify({ supervisorPin: hashedSupPin, users: hashedUsers }),
-    });
-  }
-
   if (crewPhoto && !crewPhoto.startsWith('data:image/svg+xml') && crewPhoto.length <= 1_400_000) {
     await apiJson('/api/workspace/media', {
       method: 'PUT',
@@ -523,33 +589,62 @@ export async function pushFullStateToCloud(
     bump(slice.length, 'Upload Audit Log');
   }
 
+  const hasExtraData =
+    (state.readinessItems && state.readinessItems.length > 0) ||
+    (state.tyreConfig && Object.keys(state.tyreConfig).length > 0) ||
+    (state.backlogOverrides && Object.keys(state.backlogOverrides).length > 0);
+
+  if (state.lubricantData || state.fuelData || hasExtraData) {
+    report('Upload Modul Lubricant, Fuel & Operasional...');
+    await syncWorkspaceModulesData({
+      lubricantData: state.lubricantData,
+      fuelData: state.fuelData,
+      extraData: {
+        readinessItems: state.readinessItems || [],
+        tyreConfig: state.tyreConfig || {},
+        backlogOverrides: state.backlogOverrides || {},
+      },
+    });
+  }
+
   report('Selesai 100%!');
 }
 
 export async function syncCreateGR(
   tx: GRTransaction,
   _uid: string,
-  moduleMeta?: ModuleUpdateInfo
+  moduleMeta?: ModuleUpdateInfo,
+  options?: { modulesSync?: AtomicModulesSyncPayload }
 ): Promise<void> {
   await apiJson('/api/tx/gr', {
     method: 'POST',
-    body: JSON.stringify({ tx: stripUndefinedDeep(tx), moduleMeta }),
+    body: JSON.stringify(
+      stripUndefinedDeep({
+        tx,
+        moduleMeta,
+        modulesSync: options?.modulesSync,
+      })
+    ),
   });
 }
 
 export async function syncBatchCreateGR(
   rows: GRTransaction[],
   _uid: string,
-  moduleMeta?: ModuleUpdateInfo
+  moduleMeta?: ModuleUpdateInfo,
+  options?: { modulesSync?: AtomicModulesSyncPayload }
 ): Promise<void> {
   for (let i = 0; i < rows.length; i += TX_UPLOAD_BATCH) {
     const isLast = i + TX_UPLOAD_BATCH >= rows.length;
     await apiJson('/api/tx/gr/batch', {
       method: 'POST',
-      body: JSON.stringify({
-        rows: stripUndefinedDeep(rows.slice(i, i + TX_UPLOAD_BATCH)),
-        moduleMeta: isLast ? moduleMeta : undefined,
-      }),
+      body: JSON.stringify(
+        stripUndefinedDeep({
+          rows: rows.slice(i, i + TX_UPLOAD_BATCH),
+          moduleMeta: isLast ? moduleMeta : undefined,
+          modulesSync: isLast ? options?.modulesSync : undefined,
+        })
+      ),
     });
   }
 }
@@ -557,51 +652,77 @@ export async function syncBatchCreateGR(
 export async function syncEditGR(
   tx: GRTransaction,
   _uid: string,
-  moduleMeta?: ModuleUpdateInfo
+  moduleMeta?: ModuleUpdateInfo,
+  options?: { supervisorPin?: string; modulesSync?: AtomicModulesSyncPayload }
 ): Promise<void> {
   const safeId = sanitizeDocId(tx.id, 'GR');
   await apiJson(`/api/tx/gr/${encodeURIComponent(safeId)}`, {
     method: 'PUT',
-    body: JSON.stringify({ tx: stripUndefinedDeep(tx), moduleMeta }),
+    body: JSON.stringify(
+      stripUndefinedDeep({
+        tx,
+        moduleMeta,
+        supervisorPin: options?.supervisorPin,
+        modulesSync: options?.modulesSync,
+      })
+    ),
   });
 }
 
 export async function syncVoidGR(
   id: string,
   _uid: string,
-  moduleMeta?: ModuleUpdateInfo
+  moduleMeta?: ModuleUpdateInfo,
+  options?: { supervisorPin?: string; modulesSync?: AtomicModulesSyncPayload }
 ): Promise<void> {
   const safeId = sanitizeDocId(id, 'GR');
   await apiJson(`/api/tx/gr/${encodeURIComponent(safeId)}/void`, {
     method: 'POST',
-    body: JSON.stringify({ moduleMeta }),
+    body: JSON.stringify(
+      stripUndefinedDeep({
+        moduleMeta,
+        supervisorPin: options?.supervisorPin,
+        modulesSync: options?.modulesSync,
+      })
+    ),
   });
 }
 
 export async function syncCreateGI(
   tx: GITransaction,
   _uid: string,
-  moduleMeta?: ModuleUpdateInfo
+  moduleMeta?: ModuleUpdateInfo,
+  options?: { modulesSync?: AtomicModulesSyncPayload }
 ): Promise<void> {
   await apiJson('/api/tx/gi', {
     method: 'POST',
-    body: JSON.stringify({ tx: stripUndefinedDeep(tx), moduleMeta }),
+    body: JSON.stringify(
+      stripUndefinedDeep({
+        tx,
+        moduleMeta,
+        modulesSync: options?.modulesSync,
+      })
+    ),
   });
 }
 
 export async function syncBatchCreateGI(
   rows: GITransaction[],
   _uid: string,
-  moduleMeta?: ModuleUpdateInfo
+  moduleMeta?: ModuleUpdateInfo,
+  options?: { modulesSync?: AtomicModulesSyncPayload }
 ): Promise<void> {
   for (let i = 0; i < rows.length; i += TX_UPLOAD_BATCH) {
     const isLast = i + TX_UPLOAD_BATCH >= rows.length;
     await apiJson('/api/tx/gi/batch', {
       method: 'POST',
-      body: JSON.stringify({
-        rows: stripUndefinedDeep(rows.slice(i, i + TX_UPLOAD_BATCH)),
-        moduleMeta: isLast ? moduleMeta : undefined,
-      }),
+      body: JSON.stringify(
+        stripUndefinedDeep({
+          rows: rows.slice(i, i + TX_UPLOAD_BATCH),
+          moduleMeta: isLast ? moduleMeta : undefined,
+          modulesSync: isLast ? options?.modulesSync : undefined,
+        })
+      ),
     });
   }
 }
@@ -609,24 +730,39 @@ export async function syncBatchCreateGI(
 export async function syncEditGI(
   tx: GITransaction,
   _uid: string,
-  moduleMeta?: ModuleUpdateInfo
+  moduleMeta?: ModuleUpdateInfo,
+  options?: { supervisorPin?: string; modulesSync?: AtomicModulesSyncPayload }
 ): Promise<void> {
   const safeId = sanitizeDocId(tx.id, 'GI');
   await apiJson(`/api/tx/gi/${encodeURIComponent(safeId)}`, {
     method: 'PUT',
-    body: JSON.stringify({ tx: stripUndefinedDeep(tx), moduleMeta }),
+    body: JSON.stringify(
+      stripUndefinedDeep({
+        tx,
+        moduleMeta,
+        supervisorPin: options?.supervisorPin,
+        modulesSync: options?.modulesSync,
+      })
+    ),
   });
 }
 
 export async function syncVoidGI(
   id: string,
   _uid: string,
-  moduleMeta?: ModuleUpdateInfo
+  moduleMeta?: ModuleUpdateInfo,
+  options?: { supervisorPin?: string; modulesSync?: AtomicModulesSyncPayload }
 ): Promise<void> {
   const safeId = sanitizeDocId(id, 'GI');
   await apiJson(`/api/tx/gi/${encodeURIComponent(safeId)}/void`, {
     method: 'POST',
-    body: JSON.stringify({ moduleMeta }),
+    body: JSON.stringify(
+      stripUndefinedDeep({
+        moduleMeta,
+        supervisorPin: options?.supervisorPin,
+        modulesSync: options?.modulesSync,
+      })
+    ),
   });
 }
 
@@ -644,12 +780,18 @@ export async function syncCreateTandaTerima(
 export async function syncVoidTandaTerima(
   id: string,
   _uid: string,
-  moduleMeta?: ModuleUpdateInfo
+  moduleMeta?: ModuleUpdateInfo,
+  options?: { supervisorPin?: string }
 ): Promise<void> {
   const safeId = sanitizeDocId(id, 'TTB');
   await apiJson(`/api/tx/ttb/${encodeURIComponent(safeId)}/void`, {
     method: 'POST',
-    body: JSON.stringify({ moduleMeta }),
+    body: JSON.stringify(
+      stripUndefinedDeep({
+        moduleMeta,
+        supervisorPin: options?.supervisorPin,
+      })
+    ),
   });
 }
 
@@ -673,38 +815,21 @@ export async function syncOperatorAccount(
   oldUsername?: string,
   moduleMeta?: ModuleUpdateInfo
 ): Promise<void> {
-  const hashedPin = await hashPin(user.pin || '1111');
+  const cleanPin = user.pin ? String(user.pin).trim() : '';
   await apiJson('/api/operators', {
     method: 'POST',
     body: JSON.stringify({
       user: {
-        ...user,
         username: sanitizeDocId(user.username.toLowerCase(), 'user').slice(0, 64),
-        pin: hashedPin,
+        name: String(user.name || user.username).trim(),
+        role: user.role,
+        shift: user.shift,
+        pin: cleanPin,
+        signatureUrl: user.signatureUrl || '',
       },
       oldUsername,
       moduleMeta,
     }),
-  });
-}
-
-export async function syncSupervisorPin(
-  supervisorPin: string,
-  users: UserAccount[],
-  _uid: string,
-  moduleMeta?: ModuleUpdateInfo
-): Promise<void> {
-  const hashedSupPin = await hashPin(supervisorPin);
-  const hashedUsers = await Promise.all(
-    users.map(async (u) => ({
-      ...u,
-      username: sanitizeDocId(u.username.toLowerCase(), 'user').slice(0, 64),
-      pin: await hashPin(u.pin || '1111'),
-    }))
-  );
-  await apiJson('/api/security/pin', {
-    method: 'PUT',
-    body: JSON.stringify({ supervisorPin: hashedSupPin, users: hashedUsers, moduleMeta }),
   });
 }
 
@@ -782,6 +907,36 @@ export async function syncDatasetsAndMeta(
   });
 }
 
+export async function loadWorkspaceModulesData(): Promise<{
+  lubricantData: LubricantModuleState | null;
+  fuelData: FuelModuleState | null;
+  extraData: WorkspaceExtraModulesData | null;
+}> {
+  const res = await apiJson<{
+    lubricantData: LubricantModuleState | null;
+    fuelData: FuelModuleState | null;
+    extraData?: WorkspaceExtraModulesData | null;
+  }>('/api/workspace/modules-data');
+  return {
+    lubricantData: res.lubricantData ?? null,
+    fuelData: res.fuelData ?? null,
+    extraData: res.extraData ?? null,
+  };
+}
+
+export async function syncWorkspaceModulesData(payload: {
+  lubricantData?: LubricantModuleState;
+  fuelData?: FuelModuleState;
+  extraData?: WorkspaceExtraModulesData;
+  moduleKey?: 'lubricant' | 'fuel' | 'extra';
+  moduleMeta?: ModuleUpdateInfo;
+}): Promise<void> {
+  await apiJson('/api/workspace/modules-data', {
+    method: 'PUT',
+    body: JSON.stringify(stripUndefinedDeep(payload)),
+  });
+}
+
 export async function syncAppendAuditLog(entry: AuditLog, _uid: string): Promise<void> {
   await apiJson('/api/audit-logs', {
     method: 'POST',
@@ -792,15 +947,19 @@ export async function syncAppendAuditLog(entry: AuditLog, _uid: string): Promise
 export async function syncResetAllBusinessData(
   today: string,
   _uid: string,
-  actorName = 'ADMIN'
+  actorName = 'ADMIN',
+  supervisorPin?: string
 ): Promise<void> {
   await apiJson('/api/workspace/reset', {
     method: 'POST',
-    body: JSON.stringify({
-      today,
-      actorName,
-      at: formatIntegrityTimestamp(),
-    }),
+    body: JSON.stringify(
+      stripUndefinedDeep({
+        today,
+        actorName,
+        at: formatIntegrityTimestamp(),
+        supervisorPin,
+      })
+    ),
   });
 }
 
@@ -841,13 +1000,18 @@ export async function setCloudAdminRole(
 
 export interface LiveCloudCallbacks {
   onWorkspaceMeta: (meta: CloudWorkspaceMeta) => void;
-  onSecurityPin: (pin: string) => void;
+  onSecurityPinStatus?: (configured: boolean) => void;
   onOperatorAccounts: (users: UserAccount[]) => void;
   onGrTransactions: (rows: GRTransaction[]) => void;
   onGiTransactions: (rows: GITransaction[]) => void;
   onTandaTerima: (rows: TandaTerimaRecord[]) => void;
   onAuditLogs: (logs: AuditLog[]) => void;
   onCrewPhoto: (photo: string) => void;
+  onModulesData?: (data: {
+    lubricantData: LubricantModuleState | null;
+    fuelData: FuelModuleState | null;
+    extraData?: WorkspaceExtraModulesData | null;
+  }) => void;
   onAuthorizedEmails?: (emails: CloudAuthorizedEmail[]) => void;
   onInitialOperationalData?: (bundle: {
     users: UserAccount[];
@@ -874,13 +1038,16 @@ export function subscribeWorkspaceLive(
         lastMetaStamp = nextStamp;
         callbacks.onWorkspaceMeta(meta);
         if (!isInitial) {
-          const [opUsers, grRows, giRows, ttbRows, logRows, pinRes] = await Promise.all([
+          const [opUsers, grRows, giRows, ttbRows, logRows, pinRes, modRes] = await Promise.all([
             loadAllOperatorAccounts(),
             loadAllGrTransactions(),
             loadAllGiTransactions(),
             loadAllTandaTerima(),
             loadAllAuditLogs(),
-            apiJson<{ supervisorPin: string }>('/api/security/pin').catch(() => ({ supervisorPin: '' })),
+            apiJson<{ configured?: boolean }>('/api/security/pin').catch(() => ({ configured: false })),
+            callbacks.onModulesData
+              ? loadWorkspaceModulesData().catch(() => null)
+              : Promise.resolve(null),
           ]);
           if (!active) return;
           if (opUsers.length > 0) callbacks.onOperatorAccounts(opUsers);
@@ -888,7 +1055,8 @@ export function subscribeWorkspaceLive(
           callbacks.onGiTransactions(giRows);
           callbacks.onTandaTerima(ttbRows);
           callbacks.onAuditLogs(logRows);
-          if (pinRes.supervisorPin) callbacks.onSecurityPin(pinRes.supervisorPin);
+          callbacks.onSecurityPinStatus?.(Boolean(pinRes.configured));
+          if (modRes && callbacks.onModulesData) callbacks.onModulesData(modRes);
         }
       }
     } catch (err) {
@@ -906,13 +1074,16 @@ export function subscribeWorkspaceLive(
     loadAllGiTransactions(),
     loadAllTandaTerima(),
     loadAllAuditLogs(),
-    apiJson<{ supervisorPin: string }>('/api/security/pin').catch(() => ({ supervisorPin: '' })),
+    apiJson<{ configured?: boolean }>('/api/security/pin').catch(() => ({ configured: false })),
     apiJson<{ crewPhoto: string }>('/api/workspace/media').catch(() => ({ crewPhoto: '' })),
+    callbacks.onModulesData
+      ? loadWorkspaceModulesData().catch(() => null)
+      : Promise.resolve(null),
     isCloudAdmin && callbacks.onAuthorizedEmails
       ? loadAllAuthorizedEmails().catch(() => null)
       : Promise.resolve(null),
   ])
-    .then(([, opUsers, grRows, giRows, ttbRows, logRows, pinRes, mediaRes, authEmails]) => {
+    .then(([, opUsers, grRows, giRows, ttbRows, logRows, pinRes, mediaRes, modRes, authEmails]) => {
       if (!active) return;
       if (callbacks.onInitialOperationalData) {
         callbacks.onInitialOperationalData({
@@ -929,8 +1100,9 @@ export function subscribeWorkspaceLive(
         callbacks.onTandaTerima(ttbRows);
         callbacks.onAuditLogs(logRows);
       }
-      if (pinRes.supervisorPin) callbacks.onSecurityPin(pinRes.supervisorPin);
+      callbacks.onSecurityPinStatus?.(Boolean(pinRes.configured));
       if (mediaRes.crewPhoto) callbacks.onCrewPhoto(mediaRes.crewPhoto);
+      if (modRes && callbacks.onModulesData) callbacks.onModulesData(modRes);
       if (authEmails && callbacks.onAuthorizedEmails) {
         callbacks.onAuthorizedEmails(authEmails);
       }

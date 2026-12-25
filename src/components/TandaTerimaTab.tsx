@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SHIFT_OPTIONS,
   SMA_LOGO_URL,
@@ -54,6 +54,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
 }) => {
   const isViewer = currentUser?.role === 'VIEWER';
   const isWriteLocked = isViewer || !isOnlineReady || isSubmitting;
+  const submitLockRef = useRef(false);
 
   const [mode, setMode] = useState<'MANUAL' | 'AUTO_GI'>('MANUAL');
   const [date, setDate] = useState(appState.sohSyncDate || getTodayIsoDate());
@@ -339,13 +340,18 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
       showToast(offlineReason || 'Offline / Cloud belum terhubung. Simpan Tanda Terima dikunci.', 'error');
       return;
     }
-    if (isSubmitting) return;
+    if (isSubmitting || submitLockRef.current) return;
     const rec = buildRecordFromSheet();
     if (!rec) return;
-    const ok = await onSaveReceipt(rec, printImmediately);
-    if (ok !== false) {
-      setGiDocNumber('');
-      setMsrDocNumber('');
+    submitLockRef.current = true;
+    try {
+      const ok = await onSaveReceipt(rec, printImmediately);
+      if (ok !== false) {
+        setGiDocNumber('');
+        setMsrDocNumber('');
+      }
+    } finally {
+      submitLockRef.current = false;
     }
   };
 
@@ -374,13 +380,13 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
   return (
     <div className="space-y-6">
       {/* TOP CONTROL BAR MATCHING REFERENCE SCREENSHOT */}
-      <div className="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4 no-print">
+      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 no-print">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-extrabold text-white">
+            <h2 className="text-base font-extrabold text-slate-900">
               Tanda Terima Barang — Site GAG (C0013W1)
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Pilih mode Tanda Terima Manual atau tarik otomatis dari log GI, lalu klik Cetak / Print Tanda Terima.
             </p>
           </div>
@@ -391,8 +397,8 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
               onClick={() => setMode('MANUAL')}
               className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-extrabold transition disabled:opacity-50 ${
                 mode === 'MANUAL'
-                  ? 'bg-yellow-400 text-slate-950 shadow'
-                  : 'bg-[#1e293b] border border-slate-700 text-slate-200 hover:bg-slate-800'
+                  ? 'bg-[#0b6bcb] text-white shadow'
+                  : 'bg-white border border-slate-300 text-slate-800 hover:bg-slate-100'
               }`}
             >
               Tanda Terima Manual
@@ -403,8 +409,8 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
               onClick={() => setMode('AUTO_GI')}
               className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-extrabold transition disabled:opacity-50 ${
                 mode === 'AUTO_GI'
-                  ? 'bg-yellow-400 text-slate-950 shadow'
-                  : 'bg-[#1e293b] border border-slate-700 text-slate-200 hover:bg-slate-800'
+                  ? 'bg-[#0b6bcb] text-white shadow'
+                  : 'bg-white border border-slate-300 text-slate-800 hover:bg-slate-100'
               }`}
             >
               Auto dari Log GI
@@ -415,7 +421,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                   type="button"
                   disabled={isWriteLocked}
                   onClick={() => handleSaveAndPrint(false)}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-extrabold transition disabled:opacity-45 disabled:cursor-not-allowed"
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-extrabold transition disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   {isSubmitting ? 'Menyimpan...' : !isOnlineReady ? 'Terkunci (Offline)' : 'Simpan'}
                 </button>
@@ -431,7 +437,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                   value={sigMode}
                   onChange={(e) => setSigMode(e.target.value as 'AUTO' | 'QR' | 'IMAGE')}
                   title="Tampilan Tanda Tangan"
-                  className="min-h-[42px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs font-bold text-slate-200"
+                  className="min-h-[42px] bg-white border border-slate-300 rounded-xl px-3 text-xs font-bold text-slate-800"
                 >
                   <option value="AUTO">TTD: Auto (Upload / QR)</option>
                   <option value="QR">TTD: QR Approval</option>
@@ -453,9 +459,9 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
         />
 
         {openTTBCount > 0 && (
-          <div className="bg-amber-950/60 border border-amber-500/50 text-amber-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div>
-              <strong className="text-amber-300">Notifikasi Tanda Terima OPEN ({openTTBCount} Dokumen):</strong>{' '}
+              <strong className="text-amber-700">Notifikasi Tanda Terima OPEN ({openTTBCount} Dokumen):</strong>{' '}
               Terdapat {openTTBCount} Tanda Terima Barang yang belum dilengkapi <strong>Nomor GI</strong> &amp; <strong>Nomor MSR</strong>. Silakan lengkapi pada tabel riwayat di bawah untuk mengubah status menjadi <strong>CLOSED</strong>.
             </div>
             <button
@@ -469,7 +475,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
         )}
 
         {isViewer && (
-          <div className="bg-amber-950/60 border border-amber-700/70 text-amber-200 rounded-xl px-4 py-3 text-xs font-bold">
+          <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-4 py-3 text-xs font-bold">
             Mode Viewer: Anda hanya dapat melihat, memfilter, dan mencetak riwayat Tanda Terima Barang yang sudah tersimpan di bawah.
           </div>
         )}
@@ -477,18 +483,18 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
         {!isViewer && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-1">
             <div>
-              <label className="block text-[11px] font-bold text-slate-400 uppercase mb-1">
+              <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
                 NO. TANDA TERIMA * (Otomatis)
               </label>
               <input
                 type="text"
                 readOnly
                 value={nextDocNumber}
-                className="w-full min-h-[44px] bg-[#0f172a] border border-slate-700 rounded-xl px-3 font-mono font-black text-yellow-400"
+                className="w-full min-h-[44px] bg-slate-50 border border-slate-300 rounded-xl px-3 font-mono font-black text-amber-700"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-400 uppercase mb-1">
+              <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
                 SHIFT * (Data List Validasi)
               </label>
               <DataListInput
@@ -500,18 +506,18 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-400 uppercase mb-1">
+              <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
                 TANGGAL *
               </label>
               <input
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-semibold"
+                className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-semibold"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-400 uppercase mb-1">
+              <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
                 NO. GI (Utama)
               </label>
               <input
@@ -519,11 +525,11 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                 value={giDocNumber}
                 onChange={(e) => setGiDocNumber(e.target.value.toUpperCase())}
                 placeholder="Kosongkan jika OPEN..."
-                className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-mono text-xs uppercase"
+                className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-mono text-xs uppercase"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-400 uppercase mb-1">
+              <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
                 NO. MSR (Utama)
               </label>
               <input
@@ -531,7 +537,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                 value={msrDocNumber}
                 onChange={(e) => setMsrDocNumber(e.target.value.toUpperCase())}
                 placeholder="Kosongkan jika OPEN..."
-                className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-mono text-xs uppercase"
+                className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-mono text-xs uppercase"
               />
             </div>
             <div className="flex items-end">
@@ -548,13 +554,13 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
 
         {/* AUTO FROM GI PANEL */}
         {mode === 'AUTO_GI' && !isViewer && (
-          <div className="bg-[#0f172a] border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-xs font-extrabold text-yellow-400">
+                <div className="text-xs font-extrabold text-amber-700">
                   Pilih Transaksi dari Log Good Issued (GI) untuk dimuat ke Tanda Terima
                 </div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[11px] text-slate-500">
                   Centang 1 atau lebih baris GI lalu klik Muat ke Tanda Terima.
                 </div>
               </div>
@@ -563,20 +569,20 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                   type="date"
                   value={giFilterDate}
                   onChange={(e) => setGiFilterDate(e.target.value)}
-                  className="min-h-[38px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white"
+                  className="min-h-[38px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900"
                 />
                 <button
                   type="button"
                   onClick={handlePullFromGI}
-                  className="min-h-[38px] px-4 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-extrabold text-xs"
+                  className="min-h-[38px] px-4 rounded-xl bg-[#0b6bcb] hover:bg-[#0959a8] text-white font-extrabold text-xs"
                 >
                   Muat ke Form ({selectedGiIds.length})
                 </button>
               </div>
             </div>
-            <div className="max-h-48 overflow-y-auto border border-slate-800 rounded-xl">
+            <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-slate-900 text-slate-300 sticky top-0">
+                <thead className="bg-slate-50 text-slate-700 sticky top-0">
                   <tr>
                     <th className="py-2 px-3 w-10">Pilih</th>
                     <th className="py-2 px-3">Date</th>
@@ -587,7 +593,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                     <th className="py-2 px-3">Unit / Penerima</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-slate-200">
                   {activeGIs.map((g) => {
                     const checked = selectedGiIds.includes(g.id);
                     return (
@@ -598,22 +604,22 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                             checked ? prev.filter((id) => id !== g.id) : [...prev, g.id]
                           )
                         }
-                        className="hover:bg-slate-800/70 cursor-pointer"
+                        className="hover:bg-slate-100 cursor-pointer"
                       >
                         <td className="py-2 px-3">
                           <input
                             type="checkbox"
                             checked={checked}
                             onChange={() => {}}
-                            className="accent-yellow-400 w-4 h-4"
+                            className="accent-[#0b6bcb] w-4 h-4"
                           />
                         </td>
                         <td className="py-2 px-3 font-mono">{g.date}</td>
-                        <td className="py-2 px-3 font-mono text-sky-400 font-bold">{g.docNumber}</td>
-                        <td className="py-2 px-3 font-mono font-bold text-white">{g.itemNumber}</td>
-                        <td className="py-2 px-3 text-slate-300">{g.description}</td>
+                        <td className="py-2 px-3 font-mono text-sky-700 font-bold">{g.docNumber}</td>
+                        <td className="py-2 px-3 font-mono font-bold text-slate-900">{g.itemNumber}</td>
+                        <td className="py-2 px-3 text-slate-700">{g.description}</td>
                         <td className="py-2 px-2 text-right font-mono font-bold">{g.qty}</td>
-                        <td className="py-2 px-3 text-slate-200">
+                        <td className="py-2 px-3 text-slate-800">
                           {g.equipNumber ? `${g.equipNumber} / ` : ''}
                           {g.employeeName}
                         </td>
@@ -631,10 +637,10 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
       {!isViewer && (
         <div
           id="printable-ttb-inline"
-          className="bg-white text-slate-900 rounded-2xl border border-slate-300 shadow-2xl p-6 sm:p-8 space-y-5"
+          className="bg-white text-slate-900 rounded-lg border border-slate-300 shadow-md p-6 sm:p-8 space-y-5"
         >
           {/* Paper Letterhead */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b-2 border-slate-900 pb-4 gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b-2 border-slate-200 pb-4 gap-4">
             <div className="flex items-center gap-4">
               <img
                 src={SMA_LOGO_URL}
@@ -667,31 +673,31 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
 
           {/* Paper Items Table */}
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse border border-slate-800 text-xs">
+            <table className="w-full border-collapse border border-slate-200 text-xs">
               <thead>
                 <tr className="bg-slate-100 text-slate-900 font-extrabold">
-                  <th className="border border-slate-800 py-2 px-2 text-center w-10">NO</th>
-                  <th className="border border-slate-800 py-2 px-2 text-left min-w-[140px]">
+                  <th className="border border-slate-200 py-2 px-2 text-center w-10">NO</th>
+                  <th className="border border-slate-200 py-2 px-2 text-left min-w-[140px]">
                     ITEM NUMBER
                   </th>
-                  <th className="border border-slate-800 py-2 px-2 text-left min-w-[210px]">
+                  <th className="border border-slate-200 py-2 px-2 text-left min-w-[210px]">
                     DESKRIPSI BARANG
                   </th>
-                  <th className="border border-slate-800 py-2 px-2 text-center min-w-[92px] w-24">QTY</th>
-                  <th className="border border-slate-800 py-2 px-2 text-center w-20">UOM</th>
-                  <th className="border border-slate-800 py-2 px-2 text-left min-w-[130px]">
+                  <th className="border border-slate-200 py-2 px-2 text-center min-w-[92px] w-24">QTY</th>
+                  <th className="border border-slate-200 py-2 px-2 text-center w-20">UOM</th>
+                  <th className="border border-slate-200 py-2 px-2 text-left min-w-[130px]">
                     NO. MSR
                   </th>
-                  <th className="border border-slate-800 py-2 px-2 text-left min-w-[140px]">
+                  <th className="border border-slate-200 py-2 px-2 text-left min-w-[140px]">
                     SUB INVENTORY
                   </th>
-                  <th className="border border-slate-800 py-2 px-2 text-left min-w-[180px]">
+                  <th className="border border-slate-200 py-2 px-2 text-left min-w-[180px]">
                     UNIT / NAMA PENERIMA
                   </th>
-                  <th className="border border-slate-800 py-2 px-2 text-left min-w-[150px]">
+                  <th className="border border-slate-200 py-2 px-2 text-left min-w-[150px]">
                     REMARK
                   </th>
-                  <th className="border border-slate-800 py-2 px-2 text-center w-14 no-print">
+                  <th className="border border-slate-200 py-2 px-2 text-center w-14 no-print">
                     Hapus
                   </th>
                 </tr>
@@ -699,10 +705,10 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
               <tbody>
                 {items.map((it, idx) => (
                   <tr key={idx}>
-                    <td className="border border-slate-800 py-1.5 px-2 text-center font-mono font-bold">
+                    <td className="border border-slate-200 py-1.5 px-2 text-center font-mono font-bold">
                       {idx + 1}
                     </td>
-                    <td className="border border-slate-800 p-1">
+                    <td className="border border-slate-200 p-1">
                       <DataListInput
                         value={it.itemNumber}
                         onChange={(v) => handleItemNumberChange(idx, v)}
@@ -712,7 +718,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                         className="!min-h-[34px] !bg-white !border-slate-300 !text-slate-900 !rounded-md !text-xs font-mono font-bold"
                       />
                     </td>
-                    <td className="border border-slate-800 p-1">
+                    <td className="border border-slate-200 p-1">
                       <input
                         type="text"
                         readOnly
@@ -721,7 +727,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                         className="w-full min-h-[34px] bg-slate-50 border border-slate-200 rounded-md px-2 text-xs font-semibold text-slate-800"
                       />
                     </td>
-                    <td className="border border-slate-800 p-1 min-w-[92px]">
+                    <td className="border border-slate-200 p-1 min-w-[92px]">
                       <input
                         type="text"
                         inputMode="decimal"
@@ -731,7 +737,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                         className="w-full min-w-[76px] min-h-[34px] bg-white border border-slate-300 rounded-md px-2 text-center text-xs font-mono font-bold text-slate-900 placeholder:text-slate-400"
                       />
                     </td>
-                    <td className="border border-slate-800 p-1">
+                    <td className="border border-slate-200 p-1">
                       <input
                         type="text"
                         readOnly
@@ -740,7 +746,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                         className="w-full min-h-[34px] bg-slate-50 border border-slate-200 rounded-md px-2 text-center text-xs font-mono font-bold text-slate-800"
                       />
                     </td>
-                    <td className="border border-slate-800 p-1">
+                    <td className="border border-slate-200 p-1">
                       <input
                         type="text"
                         value={it.msrOrMr || ''}
@@ -751,7 +757,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                         className="w-full min-h-[34px] bg-white border border-slate-300 rounded-md px-2 text-xs font-mono text-slate-900 uppercase"
                       />
                     </td>
-                    <td className="border border-slate-800 p-1">
+                    <td className="border border-slate-200 p-1">
                       <DataListInput
                         value={it.stock || 'HUBWH'}
                         onChange={(v) => updateItemField(idx, 'stock', v)}
@@ -761,7 +767,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                         className="!min-h-[34px] !bg-white !border-slate-300 !text-slate-900 !rounded-md !text-xs font-semibold"
                       />
                     </td>
-                    <td className="border border-slate-800 p-1">
+                    <td className="border border-slate-200 p-1">
                       <input
                         type="text"
                         value={it.unitAndReceiver || ''}
@@ -772,7 +778,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                         className="w-full min-h-[34px] bg-white border border-slate-300 rounded-md px-2 text-xs font-semibold text-slate-900 uppercase"
                       />
                     </td>
-                    <td className="border border-slate-800 p-1">
+                    <td className="border border-slate-200 p-1">
                       <input
                         type="text"
                         value={it.notes || ''}
@@ -783,7 +789,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                         className="w-full min-h-[34px] bg-white border border-slate-300 rounded-md px-2 text-xs text-slate-900 uppercase"
                       />
                     </td>
-                    <td className="border border-slate-800 p-1 text-center no-print">
+                    <td className="border border-slate-200 p-1 text-center no-print">
                       <button
                         type="button"
                         onClick={() => removeItemRow(idx)}
@@ -854,7 +860,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
             <div className="flex flex-col items-center">
               <div className="font-bold text-slate-800">Diterima Oleh (User / Mekanik),</div>
               <div className="h-24" />
-              <div className="border-t border-slate-900 w-44 pt-1 font-extrabold text-slate-900">
+              <div className="border-t border-slate-200 w-44 pt-1 font-extrabold text-slate-900">
                 {items[0]?.unitAndReceiver ? items[0].unitAndReceiver.split('/').pop()?.trim() : ''}
               </div>
               <div className="text-[11px] text-slate-500">Nama &amp; ID SMA</div>
@@ -864,11 +870,11 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
       )}
 
       {/* HISTORY TABLE */}
-      <div className="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4 no-print">
+      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 no-print">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-extrabold text-white">Riwayat Tanda Terima Barang Tersimpan</h3>
-            <p className="text-xs text-slate-400">
+            <h3 className="text-sm font-extrabold text-slate-900">Riwayat Tanda Terima Barang Tersimpan</h3>
+            <p className="text-xs text-slate-500">
               Klik <strong>Print</strong> untuk membuka/mencetak ulang dokumen Tanda Terima Barang resmi.
             </p>
           </div>
@@ -876,7 +882,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
             <select
               value={filterStatusTt}
               onChange={(e) => setFilterStatusTt(e.target.value as 'ALL' | 'OPEN' | 'CLOSED')}
-              className="min-h-[40px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs font-bold text-white"
+              className="min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 text-xs font-bold text-slate-900"
             >
               <option value="ALL">Status: Semua</option>
               <option value="OPEN">OPEN ({openTTBCount})</option>
@@ -887,20 +893,20 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
               value={searchLog}
               onChange={(e) => setSearchLog(e.target.value)}
               placeholder="Cari No TT, Item, GI, MSR, Penerima..."
-              className="min-h-[40px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white w-56"
+              className="min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 w-56"
             />
             <input
               type="date"
               value={filterLogDate}
               onChange={(e) => setFilterLogDate(e.target.value)}
-              className="min-h-[40px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white"
+              className="min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900"
             />
           </div>
         </div>
 
-        <div className="overflow-x-auto border border-slate-800 rounded-xl">
+        <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-left border-collapse text-xs whitespace-nowrap">
-            <thead className="bg-slate-900 text-slate-300">
+            <thead className="bg-slate-50 text-slate-700">
               <tr>
                 <th className="py-2.5 px-3">No. Tanda Terima</th>
                 <th className="py-2.5 px-3">Tanggal</th>
@@ -913,7 +919,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                 <th className="py-2.5 px-3 text-center">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800">
+            <tbody className="divide-y divide-slate-200">
               {filteredLogs.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-6 text-center text-slate-500">
@@ -931,55 +937,55 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                   return (
                     <tr
                       key={r.id}
-                      className={isVoid ? 'bg-rose-950/30 text-slate-500 line-through' : 'hover:bg-slate-800/60'}
+                      className={isVoid ? 'bg-rose-50 text-slate-500 line-through' : 'hover:bg-slate-100'}
                     >
-                      <td className="py-2.5 px-3 font-mono font-bold text-yellow-400">{r.docNumber}</td>
+                      <td className="py-2.5 px-3 font-mono font-bold text-amber-700">{r.docNumber}</td>
                       <td className="py-2.5 px-3 font-mono">{r.date}</td>
                       <td className="py-2.5 px-2">{r.shift}</td>
                       <td className="py-2.5 px-3">
                         {r.items.map((it, idx) => (
-                          <div key={idx} className="text-slate-200">
-                            <span className="font-mono font-bold text-sky-400">{it.itemNumber}</span> — {it.description} ({it.qty} {it.uom})
+                          <div key={idx} className="text-slate-800">
+                            <span className="font-mono font-bold text-sky-700">{it.itemNumber}</span> — {it.description} ({it.qty} {it.uom})
                           </div>
                         ))}
                       </td>
                       <td className="py-2.5 px-3 font-mono text-[11px]">
                         <div>
-                          <span className="text-slate-400">GI:</span>{' '}
-                          <span className={effectiveGi ? 'text-emerald-300 font-bold' : 'text-rose-400'}>
+                          <span className="text-slate-500">GI:</span>{' '}
+                          <span className={effectiveGi ? 'text-emerald-700 font-bold' : 'text-rose-700'}>
                             {effectiveGi || '-'}
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-400">MSR:</span>{' '}
-                          <span className={effectiveMsr ? 'text-sky-300 font-bold' : 'text-rose-400'}>
+                          <span className="text-slate-500">MSR:</span>{' '}
+                          <span className={effectiveMsr ? 'text-sky-700 font-bold' : 'text-rose-700'}>
                             {effectiveMsr || '-'}
                           </span>
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-center">
                         {isVoid ? (
-                          <span className="px-2 py-0.5 rounded bg-rose-900 text-rose-200 text-[10px] font-extrabold">
+                          <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-800 text-[10px] font-extrabold">
                             VOID
                           </span>
                         ) : isClosed ? (
-                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-extrabold">
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold">
                             CLOSED
                           </span>
                         ) : (
-                          <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-extrabold">
+                          <span className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-extrabold">
                             OPEN
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-white font-semibold">
+                      <td className="py-2.5 px-3 text-slate-900 font-semibold">
                         {r.items[0]?.unitAndReceiver || r.receiverName}
                       </td>
                       <td className="py-2.5 px-3">
-                        <div className="text-yellow-300 font-semibold">{r.handedBy}</div>
+                        <div className="text-amber-700 font-semibold">{r.handedBy}</div>
                         {r.mengetahuiName && (
-                          <div className="text-[11px] text-slate-400">
-                            Mengetahui: <span className="text-sky-300 font-semibold">{r.mengetahuiName}</span>
+                          <div className="text-[11px] text-slate-500">
+                            Mengetahui: <span className="text-sky-700 font-semibold">{r.mengetahuiName}</span>
                           </div>
                         )}
                       </td>
@@ -999,7 +1005,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                               }
                               className={`min-h-[34px] px-2.5 py-1 rounded-lg font-bold text-[11px] transition disabled:opacity-40 disabled:cursor-not-allowed ${
                                 isClosed
-                                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                                  ? 'bg-slate-100 hover:bg-slate-200 text-slate-800'
                                   : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                               }`}
                             >
@@ -1009,7 +1015,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                           <button
                             type="button"
                             onClick={() => onPrintReceipt(r)}
-                            className="min-h-[34px] px-3 py-1 rounded-lg bg-yellow-400/20 hover:bg-yellow-400 text-yellow-300 hover:text-slate-950 font-bold text-[11px] transition"
+                            className="min-h-[34px] px-3 py-1 rounded-lg bg-amber-100 hover:bg-[#0b6bcb] text-amber-700 hover:text-white font-bold text-[11px] transition"
                           >
                             Print
                           </button>
@@ -1018,7 +1024,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                               type="button"
                               disabled={!isOnlineReady || isSubmitting}
                               onClick={() => onVoidReceipt(r.id)}
-                              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-600 text-rose-300 hover:text-white font-bold text-[11px] transition disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white font-bold text-[11px] transition disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               Void
                             </button>
@@ -1036,19 +1042,19 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
 
       {/* MODAL INPUT / UPDATE NO. GI & NO. MSR (OPEN -> CLOSED) */}
       {giMsrModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
-            <div className="bg-slate-900 px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="bg-white border border-slate-300 rounded-lg shadow-md max-w-md w-full overflow-hidden">
+            <div className="bg-slate-50 px-5 py-4 border-b border-slate-200 flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-extrabold text-yellow-400">
+                <h3 className="text-sm font-extrabold text-amber-700">
                   Input Nomor GI &amp; Nomor MSR
                 </h3>
-                <p className="text-[11px] text-slate-400 font-mono mt-0.5">{giMsrModal.docNumber}</p>
+                <p className="text-[11px] text-slate-500 font-mono mt-0.5">{giMsrModal.docNumber}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setGiMsrModal(null)}
-                className="min-h-[36px] min-w-[36px] rounded-xl bg-slate-800 text-slate-300 font-bold"
+                className="min-h-[36px] min-w-[36px] rounded-xl bg-slate-100 text-slate-700 font-bold"
               >
                 &times;
               </button>
@@ -1074,7 +1080,7 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
               className="p-5 space-y-4"
             >
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
                   Nomor Goods Issued (GI)
                 </label>
                 <input
@@ -1087,11 +1093,11 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                     )
                   }
                   placeholder="Contoh: GI-2026-0012"
-                  className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-mono uppercase disabled:opacity-60"
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-mono uppercase disabled:opacity-60"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
                   Nomor MSR / MR
                 </label>
                 <input
@@ -1104,22 +1110,22 @@ export const TandaTerimaTab: React.FC<TandaTerimaTabProps> = ({
                     )
                   }
                   placeholder="Contoh: MSR26001500"
-                  className="w-full min-h-[44px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-white font-mono uppercase disabled:opacity-60"
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 text-slate-900 font-mono uppercase disabled:opacity-60"
                 />
               </div>
-              <div className="bg-[#0b1120] border border-slate-800 rounded-xl p-3 text-xs text-slate-300">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700">
                 Status Otomatis:{' '}
                 {giMsrModal.giDoc.trim() && giMsrModal.msrDoc.trim() ? (
-                  <span className="font-extrabold text-emerald-400">CLOSED (GI &amp; MSR Lengkap)</span>
+                  <span className="font-extrabold text-emerald-700">CLOSED (GI &amp; MSR Lengkap)</span>
                 ) : (
-                  <span className="font-extrabold text-amber-400">OPEN (Menunggu GI &amp; MSR)</span>
+                  <span className="font-extrabold text-amber-700">OPEN (Menunggu GI &amp; MSR)</span>
                 )}
               </div>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setGiMsrModal(null)}
-                  className="min-h-[42px] px-4 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold"
+                  className="min-h-[42px] px-4 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
                 >
                   Batal
                 </button>

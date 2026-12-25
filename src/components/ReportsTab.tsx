@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import type { AppState, GITransaction, GRTransaction, PRGRItem, PartMaster, UserAccount } from '../types/warehouse';
+import { Presentation } from 'lucide-react';
 import { normSubinv } from '../data/defaults';
 import { executePrintDocument } from '../utils/printHelper';
 import { MultiSelectDropdown } from './MultiSelectDropdown';
+import { PptExportModal } from './PptExportModal';
 import { SignatureStamp } from './SignatureStamp';
 
 interface ReportsTabProps {
@@ -100,6 +102,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ appState, currentUser, s
   const [selectedDepts, setSelectedDepts] = useState<string[]>([]);
   const [selectedPics, setSelectedPics] = useState<string[]>([]);
   const [sigDisplayMode, setSigDisplayMode] = useState<'AUTO' | 'QR' | 'IMAGE'>('AUTO');
+  const [pptModalOpen, setPptModalOpen] = useState(false);
 
   // Locked Creator = Logged-in account
   const createdByName = (currentUser?.name || appState.signatories?.createdBy || 'OPERATOR WAREHOUSE').toUpperCase();
@@ -377,17 +380,25 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ appState, currentUser, s
   return (
     <div className="space-y-6">
       {/* Control Toolbar (No Print) */}
-      <div className="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4 no-print">
+      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 no-print">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-extrabold text-white">
+            <h2 className="text-base font-extrabold text-slate-900">
               Report GR &amp; GI (Harian, Mingguan, Bulanan, Tahunan)
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Format Oracle resmi (<strong className="text-yellow-300">Material Issued by Date</strong> &amp; <strong className="text-emerald-300">Receiving Report</strong>) lengkap dengan Tanda Tangan Otomatis.
+            <p className="text-xs text-slate-500 mt-0.5">
+              Format Oracle resmi (<strong className="text-amber-700">Material Issued by Date</strong> &amp; <strong className="text-emerald-700">Receiving Report</strong>) lengkap dengan Tanda Tangan Otomatis.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setPptModalOpen(true)}
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-extrabold text-xs shadow"
+            >
+              <Presentation className="w-4 h-4" />
+              <span>Export PPT (.pptx)</span>
+            </button>
             <button
               type="button"
               onClick={handleExportExcel}
@@ -398,7 +409,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ appState, currentUser, s
             <button
               type="button"
               onClick={handlePrint}
-              className="min-h-[40px] px-4 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-extrabold text-xs shadow"
+              className="min-h-[40px] px-4 rounded-xl bg-[#0b6bcb] hover:bg-[#0959a8] text-white font-extrabold text-xs shadow"
             >
               Cetak / Print PDF Report
             </button>
@@ -406,13 +417,13 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ appState, currentUser, s
         </div>
 
         {/* Filter Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 bg-[#0b1120] border border-slate-800 rounded-xl p-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
           <div>
-            <label className="block text-[11px] font-bold text-slate-400 mb-1">Jenis Report</label>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">Jenis Report</label>
             <select
               value={reportType}
               onChange={(e) => setReportType(e.target.value as 'GR' | 'GI')}
-              className="w-full min-h-[40px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white font-bold"
+              className="w-full min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 font-bold"
             >
               <option value="GI">Material Issued (GI Report)</option>
               <option value="GR">Receiving Report (GR Report)</option>
@@ -420,11 +431,11 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ appState, currentUser, s
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-400 mb-1">Periode</label>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">Periode</label>
             <select
               value={periodType}
               onChange={(e) => setPeriodType(e.target.value as 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY')}
-              className="w-full min-h-[40px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white font-bold"
+              className="w-full min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 font-bold"
             >
               <option value="DAILY">Harian (Daily)</option>
               <option value="WEEKLY">Mingguan (Weekly)</option>
@@ -434,12 +445,12 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ appState, currentUser, s
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-400 mb-1">Tanggal Acuan</label>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">Tanggal Acuan</label>
             <input
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="w-full min-h-[40px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white font-semibold"
+              className="w-full min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 font-semibold"
             />
           </div>
 
@@ -472,27 +483,27 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ appState, currentUser, s
         </div>
 
         {/* Signatories Bar (Role-Locked + Dropdowns) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-[#0b1120] border border-slate-800 rounded-xl p-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
           <div>
-            <label className="block text-[11px] font-bold text-slate-400 mb-1">
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">
               Create by. (Terkunci Akun Login)
             </label>
             <input
               type="text"
               readOnly
               value={`${createdByName} — ${createdByRole}`}
-              className="w-full min-h-[38px] bg-slate-900 border border-yellow-500/40 rounded-xl px-3 text-xs text-yellow-300 font-bold cursor-not-allowed"
+              className="w-full min-h-[38px] bg-slate-50 border border-amber-300 rounded-xl px-3 text-xs text-amber-700 font-bold cursor-not-allowed"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-400 mb-1">
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">
               Checked By. (Daftar PIC Warehouse)
             </label>
             <select
               value={checkedByName}
               onChange={(e) => setCheckedByName(e.target.value)}
-              className="w-full min-h-[38px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white font-bold uppercase"
+              className="w-full min-h-[38px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 font-bold uppercase"
             >
               {Array.from(
                 new Set([
@@ -508,13 +519,13 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ appState, currentUser, s
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-400 mb-1">
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">
               Acknowledged By. (HOD / Supervisor)
             </label>
             <select
               value={acknowledgedByName}
               onChange={(e) => setAcknowledgedByName(e.target.value)}
-              className="w-full min-h-[38px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white font-bold uppercase"
+              className="w-full min-h-[38px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 font-bold uppercase"
             >
               {hodSupervisorUsers.map((u) => (
                 <option key={u.username} value={u.name}>
@@ -531,13 +542,13 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ appState, currentUser, s
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-400 mb-1">
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">
               Tampilan Tanda Tangan
             </label>
             <select
               value={sigDisplayMode}
               onChange={(e) => setSigDisplayMode(e.target.value as 'AUTO' | 'QR' | 'IMAGE')}
-              className="w-full min-h-[38px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 text-xs text-white font-bold"
+              className="w-full min-h-[38px] bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 font-bold"
             >
               <option value="AUTO">Otomatis (TTD Terdaftar / QR)</option>
               <option value="QR">QR Approval Stamp</option>
@@ -550,7 +561,7 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ appState, currentUser, s
       {/* PRINTABLE OFFICIAL REPORT SHEET MATCHING ATTACHED ORACLE/EXCEL FORMATS */}
       <div
         id="printable-official-reports"
-        className="bg-white text-black border border-slate-300 rounded-xl shadow-2xl p-5 sm:p-7 space-y-3"
+        className="bg-white text-black border border-slate-300 rounded-xl shadow-md p-5 sm:p-7 space-y-3"
       >
         {/* Top-Left Exact Title Block */}
         <div>
@@ -770,6 +781,14 @@ export const ReportsTab: React.FC<ReportsTabProps> = ({ appState, currentUser, s
           </div>
         </div>
       </div>
+
+      <PptExportModal
+        open={pptModalOpen}
+        onClose={() => setPptModalOpen(false)}
+        appState={appState}
+        currentUser={currentUser}
+        showToast={showToast}
+      />
     </div>
   );
 };

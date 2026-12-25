@@ -1,0 +1,20 @@
+,Planning Date,,,23-Dec-2026,,,,Fuel Requrements 
+,SOH (Movement Stock),,,"52,559",,,,
+,Aktual Avarage Consumption per 23-12-2026,,,"7,373",,,,SOH Start Month
+,Plan Avarage Consumption,,,"14,442",,,,PR QTY
+,GN PINJAM,,,,,,,
+,Day,Date,Avarage Consumption,Forecast SOH (Start Date),Readiness (Day),Empty Storage,Plan Incoming,Remarks
+,Wednesday,23-Dec,"14,000","52,559",3.8,"206,441","10,000",Planning Pengembalian BBM GN
+,Thursday,24-Dec,"14,000","48,559",3.5,"210,441",,
+,Friday,25-Dec,0,"48,559",0,"210,441",,"Planning hanya kerja Shift Siang, untuk Shift Malam Libur"
+,Saturday,26-Dec,"14,000","34,559",2.5,"224,441",,Shift Siang & Malam Libur Natal
+,Sunday,27-Dec,"14,000","20,559",1.5,"238,441","35,000",
+,Monday,28-Dec,"14,000","41,559",3.0,"217,441",,
+,Tuesday,29-Dec,"14,000","27,559",2.0,"231,441",,
+,Wednesday,30-Dec,"14,000","13,559",1.0,"245,441",,
+,Thursday,31-Dec,"14,000",-441,0.0,"259,441",,
+,Friday,1-Jan,0,-441,0,"259,441",,"Planning hanya kerja Shift Siang, untuk Shift Malam Libur"
+,Saturday,2-Jan,"14,000","-14,441",0.0,"273,441",,Shift Siang & Malam Libur Tahun Baru
+,Sunday,3-Jan,"14,000","-28,441",0.0,"287,441",,
+,Monday,4-Jan,"14,000","-42,441",0.0,"301,441",,
+,Tuesday,5-Jan,"14,000","-56,441",0.0,"315,441",,

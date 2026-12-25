@@ -42,26 +42,26 @@ export class ErrorBoundary extends React.Component<
       }
 
       return (
-        <div className="min-h-screen bg-[#0b1120] text-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-lg w-full bg-[#111827] border border-rose-700 rounded-2xl p-6 shadow-2xl space-y-4">
+        <div className="min-h-screen bg-[#f4f6f9] text-slate-900 flex items-center justify-center p-6">
+          <div className="max-w-lg w-full bg-white border border-rose-200 rounded-xl p-6 shadow-sm space-y-4">
             <div className="flex items-center gap-3">
-              <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-extrabold">
+              <span className="px-2.5 py-1 rounded-md bg-rose-600 text-white text-xs font-bold">
                 GANGGUAN SISTEM
               </span>
-              <h2 className="text-base font-extrabold text-white">
+              <h2 className="text-base font-bold text-slate-900">
                 Supply Chain Management - Site GAG
               </h2>
             </div>
-            <p className="text-xs text-slate-300 leading-relaxed break-words bg-slate-900 border border-slate-800 rounded-xl p-3 font-mono">
+            <p className="text-xs text-slate-700 leading-relaxed break-words bg-slate-50 border border-slate-200 rounded-lg p-3 font-mono">
               {friendlyMsg}
             </p>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-500">
               Jika muncul pesan izin akses, pastikan akun Google Anda sudah didaftarkan di daftar akses email oleh Admin Server (`muhrisal654@gmail.com`).
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="min-h-[42px] px-4 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-extrabold text-xs"
+              className="min-h-[40px] px-4 rounded-md bg-[#0b6bcb] hover:bg-[#0959a8] text-white font-semibold text-xs transition"
             >
               Muat Ulang Aplikasi
             </button>

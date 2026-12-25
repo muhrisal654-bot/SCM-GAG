@@ -58,12 +58,12 @@ export const PrintTandaTerimaModal: React.FC<PrintTandaTerimaModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-[#111827] border border-slate-700 rounded-2xl shadow-2xl max-w-4xl w-full overflow-hidden my-auto">
-        <div className="bg-slate-900 px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 no-print">
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-white border border-slate-300 rounded-lg shadow-md max-w-4xl w-full overflow-hidden my-auto">
+        <div className="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 no-print">
           <div>
-            <h3 className="text-sm font-extrabold text-yellow-400">Preview Cetak Tanda Terima Barang</h3>
-            <p className="text-[11px] text-slate-400 font-mono">{record.docNumber}</p>
+            <h3 className="text-sm font-extrabold text-amber-700">Preview Cetak Tanda Terima Barang</h3>
+            <p className="text-[11px] text-slate-500 font-mono">{record.docNumber}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -76,7 +76,7 @@ export const PrintTandaTerimaModal: React.FC<PrintTandaTerimaModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-800 text-slate-300 font-bold text-lg"
+              className="min-h-[40px] min-w-[40px] rounded-xl bg-slate-100 text-slate-700 font-bold text-lg"
             >
               &times;
             </button>
@@ -84,7 +84,7 @@ export const PrintTandaTerimaModal: React.FC<PrintTandaTerimaModalProps> = ({
         </div>
 
         {previewBlockedUrl && (
-          <div className="bg-amber-950/80 border-b border-amber-700/70 px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100 no-print">
+          <div className="bg-amber-50 border-b border-amber-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100 no-print">
             <span>
               Mode <strong>Preview Editor</strong> memblokir dialog Print langsung. Di link <strong>Publish</strong>, tombol Cetak akan mencetak langsung tanpa tab tambahan.
             </span>
@@ -92,7 +92,7 @@ export const PrintTandaTerimaModal: React.FC<PrintTandaTerimaModalProps> = ({
               href={previewBlockedUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-extrabold text-xs inline-flex items-center shrink-0"
+              className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#0b6bcb] hover:bg-[#0959a8] text-white font-extrabold text-xs inline-flex items-center shrink-0"
             >
               Buka Tab Cetak Langsung (Tanpa Download)
             </a>
@@ -101,7 +101,7 @@ export const PrintTandaTerimaModal: React.FC<PrintTandaTerimaModalProps> = ({
 
         {/* Printable Document Sheet matching reference screenshot */}
         <div id="printable-ttb-area" className="bg-white text-slate-900 p-6 sm:p-8 space-y-5">
-          <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4 gap-4">
+          <div className="flex items-center justify-between border-b-2 border-slate-200 pb-4 gap-4">
             <div className="flex items-center gap-4">
               <img
                 src={SMA_LOGO_URL}
@@ -133,34 +133,34 @@ export const PrintTandaTerimaModal: React.FC<PrintTandaTerimaModalProps> = ({
           </div>
 
           {/* Items Table */}
-          <table className="w-full border-collapse border border-slate-800 text-xs">
+          <table className="w-full border-collapse border border-slate-200 text-xs">
             <thead>
               <tr className="bg-slate-100 text-slate-900 font-extrabold">
-                <th className="border border-slate-800 py-2 px-2 text-center w-10">NO</th>
-                <th className="border border-slate-800 py-2 px-2 text-left">ITEM NUMBER</th>
-                <th className="border border-slate-800 py-2 px-2 text-left">DESKRIPSI BARANG</th>
-                <th className="border border-slate-800 py-2 px-2 text-center w-14">QTY</th>
-                <th className="border border-slate-800 py-2 px-2 text-center w-14">UOM</th>
-                <th className="border border-slate-800 py-2 px-2 text-left">NO. MSR</th>
-                <th className="border border-slate-800 py-2 px-2 text-center">SUB INVENTORY</th>
-                <th className="border border-slate-800 py-2 px-2 text-left">UNIT / NAMA PENERIMA</th>
-                <th className="border border-slate-800 py-2 px-2 text-left">REMARK</th>
+                <th className="border border-slate-200 py-2 px-2 text-center w-10">NO</th>
+                <th className="border border-slate-200 py-2 px-2 text-left">ITEM NUMBER</th>
+                <th className="border border-slate-200 py-2 px-2 text-left">DESKRIPSI BARANG</th>
+                <th className="border border-slate-200 py-2 px-2 text-center w-14">QTY</th>
+                <th className="border border-slate-200 py-2 px-2 text-center w-14">UOM</th>
+                <th className="border border-slate-200 py-2 px-2 text-left">NO. MSR</th>
+                <th className="border border-slate-200 py-2 px-2 text-center">SUB INVENTORY</th>
+                <th className="border border-slate-200 py-2 px-2 text-left">UNIT / NAMA PENERIMA</th>
+                <th className="border border-slate-200 py-2 px-2 text-left">REMARK</th>
               </tr>
             </thead>
             <tbody>
               {record.items.map((item, i) => (
                 <tr key={i}>
-                  <td className="border border-slate-800 py-2 px-2 text-center font-mono">{i + 1}</td>
-                  <td className="border border-slate-800 py-2 px-2 font-mono font-bold">{item.itemNumber}</td>
-                  <td className="border border-slate-800 py-2 px-2">{item.description}</td>
-                  <td className="border border-slate-800 py-2 px-2 text-center font-mono font-bold">{item.qty}</td>
-                  <td className="border border-slate-800 py-2 px-2 text-center font-mono">{item.uom}</td>
-                  <td className="border border-slate-800 py-2 px-2 font-mono">{item.msrOrMr || '-'}</td>
-                  <td className="border border-slate-800 py-2 px-2 text-center font-semibold">{item.stock || 'HUBWH'}</td>
-                  <td className="border border-slate-800 py-2 px-2">
+                  <td className="border border-slate-200 py-2 px-2 text-center font-mono">{i + 1}</td>
+                  <td className="border border-slate-200 py-2 px-2 font-mono font-bold">{item.itemNumber}</td>
+                  <td className="border border-slate-200 py-2 px-2">{item.description}</td>
+                  <td className="border border-slate-200 py-2 px-2 text-center font-mono font-bold">{item.qty}</td>
+                  <td className="border border-slate-200 py-2 px-2 text-center font-mono">{item.uom}</td>
+                  <td className="border border-slate-200 py-2 px-2 font-mono">{item.msrOrMr || '-'}</td>
+                  <td className="border border-slate-200 py-2 px-2 text-center font-semibold">{item.stock || 'HUBWH'}</td>
+                  <td className="border border-slate-200 py-2 px-2">
                     {item.unitAndReceiver || `${record.equipment ? record.equipment + ' / ' : ''}${record.receiverName}`}
                   </td>
-                  <td className="border border-slate-800 py-2 px-2">{item.notes || record.remarks || '-'}</td>
+                  <td className="border border-slate-200 py-2 px-2">{item.notes || record.remarks || '-'}</td>
                 </tr>
               ))}
             </tbody>
@@ -193,7 +193,7 @@ export const PrintTandaTerimaModal: React.FC<PrintTandaTerimaModalProps> = ({
             <div className="flex flex-col items-center">
               <div className="font-bold text-slate-700">Diterima Oleh (User / Mekanik),</div>
               <div className="h-24" />
-              <div className="border-t border-slate-900 w-44 pt-1 font-extrabold">
+              <div className="border-t border-slate-200 w-44 pt-1 font-extrabold">
                 {record.receiverName !== '-' ? record.receiverName : ''}
               </div>
               <div className="text-[10px] text-slate-500 font-mono">

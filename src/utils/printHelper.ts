@@ -6,6 +6,20 @@ export interface PrintExecutionOptions {
   onBlockedInPreview?: (blobUrl: string) => void;
 }
 
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isSafeStylesheetHref(href: string): boolean {
+  const clean = href.trim();
+  return clean.startsWith('/') || clean.startsWith('https://') || clean.startsWith('http://');
+}
+
 function buildPrintableHtmlDocument(
   targetEl: HTMLElement,
   title: string,
@@ -69,12 +83,14 @@ function buildPrintableHtmlDocument(
         return `<style>${node.textContent || ''}</style>`;
       }
       const href = node.getAttribute('href') || '';
+      if (!isSafeStylesheetHref(href)) return '';
       const absHref =
         href.startsWith('/') && typeof window !== 'undefined'
           ? `${window.location.origin}${href}`
           : href;
-      return `<link rel="stylesheet" href="${absHref}" />`;
+      return `<link rel="stylesheet" href="${escapeHtml(absHref)}" />`;
     })
+    .filter(Boolean)
     .join('\n  ');
 
   const autoPrintScript = autoPrintInNewTab
@@ -86,7 +102,7 @@ function buildPrintableHtmlDocument(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${title.replace(/</g, '&lt;')}</title>
+  <title>${escapeHtml(title)}</title>
   ${headStyles}
   <style>
     * { box-sizing: border-box; }
@@ -206,10 +222,10 @@ function buildPrintableHtmlDocument(
   <div class="print-header">
     <div>
       <h1>PT Samudera Mulia Abadi &bull; Supply Chain Management - Site GAG (C0013W1)</h1>
-      <p>${title.replace(/</g, '&lt;')}</p>
+      <p>${escapeHtml(title)}</p>
     </div>
     <div style="text-align:right; font-size:11px; font-family:monospace;">
-      Dicetak: ${new Date().toLocaleString('id-ID')}
+      Dicetak: ${escapeHtml(new Date().toLocaleString('id-ID'))}
     </div>
   </div>
   ${clone.innerHTML}
@@ -292,3 +308,55 @@ export function executePrintDocument({
 
   setTimeout(cleanup, 8000);
 }
+
+/**
+ * Renders arbitrary report HTML inside a temporary hidden iframe and triggers printing.
+ * Avoids window.open() so it works cleanly inside embedded sandboxes as well as standalone browsers.
+ */
+export function printHtmlDocument(title: string, bodyHtml: string): void {
+  if (typeof document === 'undefined') return;
+  const sanitizedBody = String(bodyHtml || '').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+  const fullHtml = `<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(title)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 12px; font-family: Arial, sans-serif; color: #0f172a; background: #fff; }
+    @media print { @page { margin: 8mm; size: landscape; } }
+  </style>
+</head>
+<body>${sanitizedBody}</body>
+</html>`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentDocument || iframe.contentWindow?.document;
+  if (!doc) {
+    document.body.removeChild(iframe);
+    return;
+  }
+  doc.open();
+  doc.write(fullHtml);
+  doc.close();
+
+  setTimeout(() => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } finally {
+      setTimeout(() => {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      }, 1500);
+    }
+  }, 250);
+}
+

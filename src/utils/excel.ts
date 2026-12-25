@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import type { AppState, GITransaction, GRTransaction } from '../types/warehouse';
+import type { AppState, GITransaction, GRTransaction, ImportIssue } from '../types/warehouse';
 import {
   computeInventoryMatrix,
   computePRGRMetrics,
@@ -9,6 +9,12 @@ import {
   normSubinv,
   parseAnyDateToIso,
 } from '../data/defaults';
+import {
+  computePartLubeOracleSoh,
+  reconcileAllModulesByItemNumber,
+  syncGITransactionToState,
+  syncGRTransactionToState,
+} from './itemSync';
 
 export type DatasetType =
   | 'SOH'
@@ -41,6 +47,15 @@ export interface ExcelSheetInspection {
   sampleRow: Record<string, string>;
 }
 
+const MAX_EXCEL_FILE_BYTES = 30 * 1024 * 1024;
+const FORBIDDEN_EXCEL_KEYS = new Set(['__PROTO__', 'CONSTRUCTOR', 'PROTOTYPE']);
+
+function assertSafeExcelFileSize(file: File): void {
+  if (file.size > MAX_EXCEL_FILE_BYTES) {
+    throw new Error('Ukuran file Excel melebihi batas aman 30 MB. Pecah atau kompres file terlebih dahulu.');
+  }
+}
+
 function applyExcelTableStyling(ws: XLSX.WorkSheet, headers: string[], rowCount: number) {
   if (headers.length > 0) {
     const lastCol = XLSX.utils.encode_col(headers.length - 1);
@@ -49,6 +64,255 @@ function applyExcelTableStyling(ws: XLSX.WorkSheet, headers: string[], rowCount:
     ws['!cols'] = headers.map((h) => ({ wch: Math.max(15, h.length + 5) }));
   }
   return ws;
+}
+
+export const PO_OPEN_HEADERS: string[] = [
+  'BU Name',
+  'PR Number',
+  'PR Description',
+  'PR Creation Date',
+  'PR Approved Date',
+  'PR Approved Date (first)',
+  'PR Line Status',
+  'PR Approve Lead Time',
+  'PO Approve Lead Time',
+  'Supply Lead Time',
+  'Need by To Receive Total Days',
+  'Promised To Receive Total Days',
+  'Occuring Lead Time',
+  'Priority',
+  'Need By Date',
+  'Requester',
+  'Equipment',
+  'Department',
+  'PR Line Quantity',
+  'Deliver To Location',
+  'Franco',
+  'PO/CR Number',
+  'Supplier',
+  'TOP',
+  'PO/CR Line Status',
+  'Part Number',
+  'Item Description',
+  'PO Line Quantity',
+  'PO Line Price',
+  'PO Line Value',
+  'Discount Type',
+  'Discount',
+  'Discount Amount',
+  'Price After Discount',
+  'Value After Discount',
+  'Currency',
+  'Home Currency',
+  'UoM',
+  'Brand',
+  'PO Buyer',
+  'PO Creation Date',
+  'PO Approved Date (revision)',
+  'PO Approved Date (first)',
+  'Promised Delivery Date',
+  'Date of Supply',
+  'Canceled Date',
+  'Receipt Quantity',
+  'Receipt Number',
+  'Receipt Date',
+  'LT PO',
+  'LT GR',
+  'Total Received Quantity',
+  'Canceled Qty',
+  'O/S Supply',
+  'MSR Number',
+  'MSR Status',
+  'MSR Creation Date',
+  'MSR Approved Date',
+  'MSR Type',
+  'PO Line Number',
+  'ESTIMATED_TIME_ARRIVAL2',
+  'Status Name',
+  'Reason Name',
+  'Remarks',
+  'Group',
+  'Expedite Name',
+];
+
+export const SOH_HEADERS: string[] = [
+  'Item Number',
+  'Description',
+  'Organization Code',
+  'Subinventory',
+  'Stock-on-Hand',
+  'UoM',
+  'Source',
+  'MSR Priority',
+  'Remarks',
+  'Long Description',
+  'Project',
+  'Task',
+  'Serial Number',
+  'Active',
+  'Inventory Item',
+  'Stock Enabled',
+  'Purchasing Enabled',
+  'Transactable',
+  'Common Supply',
+  'Revision Control',
+  'Locator',
+  'List Price',
+  'Purchasing Catalogue',
+  'Unit Value',
+  'Total Value',
+  'Valuation Unit',
+  'Last GR Date',
+  'Last GR Type',
+];
+
+export const MASTER_HEADERS: string[] = [
+  'Organization',
+  'Item',
+  'Description',
+  'Active',
+  'Stockable',
+  'Purchasable',
+  'Transactable',
+  'Project',
+  'Task',
+  'SOH',
+  'UOM',
+  'Serial Number',
+  'Subinventory',
+  'Locator',
+  'Price',
+  'Catalogue',
+  'Commodity',
+  'Value/Item',
+  'Value Total',
+  'Valuation Unit',
+  'Storage',
+  'Last GR',
+  'Last GR Remark',
+  'Rank',
+  'MM',
+  'Now',
+  'Aging Last GR',
+  'OC',
+  'OC Level',
+  'OC & Rank',
+  'Move Category',
+];
+
+export const BACKLOG_HEADERS: string[] = [
+  'No',
+  'Item Number',
+  'Description',
+  'Qty System',
+  'Qty Order',
+  'MSR RCV',
+  'Act Qty',
+  'Disc',
+  'UoM',
+  'SubInventory',
+  'No. MSR',
+  'MSR Status',
+  'No. Purchase Order',
+  'Receipt Date',
+  'Aging Day',
+  'Price',
+  'Total Price',
+  'Locator',
+  'Priority Status',
+  'No Unit',
+  'Year',
+  'No. Work Order',
+  'Maintenance Install Date',
+];
+
+export function buildPOOpenRowValues(r: ReturnType<typeof computePRGRMetrics>[number]): unknown[] {
+  const poVal = r.totalValue ?? r.qtyPo * r.unitCost;
+  return [
+    r.buName || 'SMA_GAG',
+    r.prNumber || '',
+    r.prDesc || '',
+    r.prCreationDate || '',
+    r.prApprovedDate || r.approvedDate || '',
+    r.prApprovedDateFirst || r.prApprovedDate || r.approvedDate || '',
+    r.prLineStatus || 'APPROVED',
+    r.prApproveLeadTime ?? '',
+    r.poApproveLeadTime ?? '',
+    r.supplyLeadTime ?? r.actualLeadDays,
+    r.needByToReceiveTotalDays ?? '',
+    r.promisedToReceiveTotalDays ?? '',
+    r.occuringLeadTime ?? r.totalDays ?? r.actualLeadDays,
+    r.priority || '',
+    r.needByDate || r.ultimateDestDate || '',
+    r.requester || '',
+    r.equip || '',
+    r.dept || '',
+    r.prQty ?? r.qtyPo,
+    r.deliverToLocation || 'GAG - C0013W1',
+    r.franco || '',
+    r.poNumber || '',
+    r.supplier || '',
+    r.top || '',
+    r.poStatus || (r.isOpen ? 'OPEN' : 'CLOSED'),
+    r.itemNumber || '',
+    r.description || '',
+    r.qtyPo,
+    r.unitCost,
+    poVal,
+    r.discountType || '',
+    r.discount ?? '',
+    r.discountAmount ?? '',
+    r.priceAfterDiscount ?? r.unitCost,
+    r.valueAfterDiscount ?? poVal,
+    r.currency || 'IDR',
+    r.homeCurrency ?? poVal,
+    r.uom || 'Each',
+    r.brand || '',
+    r.buyer || '',
+    r.poCreationDate || '',
+    r.approvedDateRevision || '',
+    r.approvedDateFirst || r.approvedDate || '',
+    r.expectedDeliveryDate || '',
+    r.dateOfSupply || '',
+    r.canceledDate || '',
+    r.receiptQuantity ?? r.receivedQty,
+    r.receiptNumber || '',
+    r.receiptDate || '',
+    r.ltPo ?? '',
+    r.ltGr ?? '',
+    r.receivedQty,
+    r.cancelQty || 0,
+    r.realQtyOpen,
+    r.msrNumber || '',
+    r.msrStatus || '',
+    r.msrCreationDate || '',
+    r.msrApprovedDate || '',
+    r.msrType || '',
+    r.poLineNumber || '',
+    r.eta || '',
+    r.statusName || '',
+    r.reasonName || '',
+    r.remarks || '',
+    r.group || '',
+    r.expediteName || '',
+  ];
+}
+
+export function exportPOOpenExcel(state: AppState, onlyOpen: boolean, isTemplate = false) {
+  const wb = XLSX.utils.book_new();
+  const rows = isTemplate
+    ? []
+    : computePRGRMetrics(state).filter((r) => (onlyOpen ? r.isOpen : true));
+  const aoa: unknown[][] = [PO_OPEN_HEADERS];
+  rows.forEach((r) => aoa.push(buildPOOpenRowValues(r)));
+  const ws = applyExcelTableStyling(XLSX.utils.aoa_to_sheet(aoa), PO_OPEN_HEADERS, rows.length);
+  XLSX.utils.book_append_sheet(wb, ws, onlyOpen || isTemplate ? 'PO_OPEN' : 'PR-GR');
+  const fileName = isTemplate
+    ? `Template_PO_OPEN_66_Kolom_${state.sohSyncDate}.xlsx`
+    : onlyOpen
+      ? `Export_PO_OPEN_GAG_${state.sohSyncDate}.xlsx`
+      : `Export_PR_GR_GAG_${state.sohSyncDate}.xlsx`;
+  XLSX.writeFile(wb, fileName);
 }
 
 function normalizeExcelDate(raw: unknown, fallbackDate: string): string {
@@ -100,9 +364,10 @@ function buildFastMatrixSheet(ws: XLSX.WorkSheet): FastMatrixSheet {
 
   const colMap = new Map<string, number>();
   const colPairs: Array<{ upper: string; idx: number }> = [];
-  const dupCounts: Record<string, number> = {};
+  const dupCounts: Record<string, number> = Object.create(null);
   rawHeaders.forEach((hdr, cIdx) => {
     const upper = hdr.toUpperCase();
+    if (FORBIDDEN_EXCEL_KEYS.has(upper)) return;
     const n = (dupCounts[upper] = (dupCounts[upper] || 0) + 1);
     colMap.set(`${upper}__${n}`, cIdx);
     colMap.set(upper, cIdx);
@@ -165,6 +430,7 @@ export async function inspectExcelWorkbook(file: File): Promise<{
   fileName: string;
   sheets: ExcelSheetInspection[];
 }> {
+  assertSafeExcelFileSize(file);
   const buf = await file.arrayBuffer();
   await yieldToMainThread();
   const wb = XLSX.read(new Uint8Array(buf), {
@@ -178,8 +444,9 @@ export async function inspectExcelWorkbook(file: File): Promise<{
     const ws = wb.Sheets[sheetName];
     const parsed = buildFastMatrixSheet(ws);
     const first = parsed.dataRows[0] || [];
-    const sampleRow: Record<string, string> = {};
+    const sampleRow: Record<string, string> = Object.create(null);
     parsed.headers.forEach((h) => {
+      if (FORBIDDEN_EXCEL_KEYS.has(h.toUpperCase())) return;
       const idx = parsed.colMap.get(h.toUpperCase());
       sampleRow[h] = idx !== undefined ? String(first[idx] ?? '') : '';
     });
@@ -202,37 +469,36 @@ export function downloadDatasetTemplate(dataset: DatasetType, state: AppState) {
   const wb = XLSX.utils.book_new();
 
   if (dataset === 'SOH') {
-    const headers = [
-      'Organization', 'Item Number', 'Description', 'Long Description', 'Inventory Item',
-      'Active', 'Stockable', 'Purchasable', 'Transactable', 'Use Cost', 'Revision',
-      'Project', 'Task', 'SoH', 'SN', 'UoM', 'Locator', 'Subinventory',
-      'List Price', 'Catalogue', 'Unit Value', 'Total Value', 'Valuation Unit',
-    ];
     const rows: Record<string, unknown>[] = [];
     state.masterParts.forEach((p) => {
-      const org = p.sohOrg || 'C0013W1';
+      const org = p.organizationCode || p.sohOrg || 'C0013W1';
       const activeVal = p.isActive === false ? 'N' : 'Y';
       const longDesc = p.longDescription || getConsPN(p.itemNumber);
       const baseFields = {
-        Organization: org,
         'Item Number': p.itemNumber,
         Description: p.description,
+        'Organization Code': org,
+        UoM: p.uom,
+        Source: p.source || 'Free SOH',
+        'MSR Priority': p.msrPriority || '',
+        Remarks: p.remarks || '',
         'Long Description': longDesc,
-        'Inventory Item': p.inventoryItemFlag || 'Y',
-        Active: activeVal,
-        Stockable: p.stockableFlag || 'Y',
-        Purchasable: p.purchasableFlag || 'Y',
-        Transactable: p.transactableFlag || 'Y',
-        'Use Cost': p.useCostFlag || 'Y',
-        Revision: p.revision || '1',
         Project: p.project || '',
         Task: p.task || '',
-        SN: p.sn || '',
-        UoM: p.uom,
+        'Serial Number': p.sn || '',
+        Active: activeVal,
+        'Inventory Item': p.inventoryItemFlag || 'Y',
+        'Stock Enabled': p.stockedEnabled || p.stockableFlag || 'Y',
+        'Purchasing Enabled': p.purchasingEnabled || p.purchasableFlag || 'Y',
+        Transactable: p.transactableFlag || p.transactionEnabled || 'Y',
+        'Common Supply': p.commonSupplyProjectDemand || 'Y',
+        'Revision Control': p.revisionControlCode || p.revision || '1',
         'List Price': p.listPrice ?? p.unitValue,
-        Catalogue: p.catalogue || p.inventoryCatalogue || getMaterialCat3(p.description),
+        'Purchasing Catalogue': p.purchasingCatalogue || p.catalogue || p.inventoryCatalogue || '',
         'Unit Value': p.unitValue,
         'Valuation Unit': p.valuationUnit || `SGAGCO-${org}`,
+        'Last GR Date': p.lastGrDate || '',
+        'Last GR Type': p.lastGrType || '',
       };
       const hasHub = (p.oracleSoh || 0) > 0 || (p.startHubwh || 0) > 0;
       const hasBac = (p.oracleBacklogSoh || 0) > 0 || (p.startBacklog || 0) > 0;
@@ -241,9 +507,9 @@ export function downloadDatasetTemplate(dataset: DatasetType, state: AppState) {
         const hubVal = p.oracleSoh || p.startHubwh || 0;
         rows.push({
           ...baseFields,
-          SoH: hubVal,
-          Locator: p.locHubwh || '',
           Subinventory: 'HUBWH',
+          'Stock-on-Hand': hubVal,
+          Locator: p.locHubwh || '',
           'Total Value': hubVal * (Number(p.unitValue) || 0),
         });
       }
@@ -251,9 +517,9 @@ export function downloadDatasetTemplate(dataset: DatasetType, state: AppState) {
         const bacVal = p.oracleBacklogSoh ?? p.startBacklog ?? 0;
         rows.push({
           ...baseFields,
-          SoH: bacVal,
-          Locator: p.locBacklog || '',
           Subinventory: 'BACKLOG',
+          'Stock-on-Hand': bacVal,
+          Locator: p.locBacklog || '',
           'Total Value': bacVal * (Number(p.unitValue) || 0),
         });
       }
@@ -261,129 +527,70 @@ export function downloadDatasetTemplate(dataset: DatasetType, state: AppState) {
         const gstVal = p.oracleGst01Soh ?? p.startGst01 ?? 0;
         rows.push({
           ...baseFields,
-          SoH: gstVal,
-          Locator: p.locGst01 || 'GST01',
           Subinventory: 'GST01',
+          'Stock-on-Hand': gstVal,
+          Locator: p.locGst01 || 'GST01',
           'Total Value': gstVal * (Number(p.unitValue) || 0),
         });
       }
     });
-    const ws = applyExcelTableStyling(XLSX.utils.json_to_sheet(rows, { header: headers }), headers, rows.length);
-    XLSX.utils.book_append_sheet(wb, ws, 'SOH_ORACLE');
-    XLSX.writeFile(wb, `Template_SOH_ORACLE_GAG_${state.sohSyncDate}.xlsx`);
+    const ws = applyExcelTableStyling(XLSX.utils.json_to_sheet(rows, { header: SOH_HEADERS }), SOH_HEADERS, rows.length);
+    XLSX.utils.book_append_sheet(wb, ws, 'SOH');
+    XLSX.writeFile(wb, `Template_SOH_GAG_${state.sohSyncDate}.xlsx`);
   } else if (dataset === 'PRGR') {
-    const headers = [
-      'Bu Name', 'PR Number', 'MSR Number', 'MSR Status', 'MSR Creation Date', 'MSR Approved Date', 'MSR Type',
-      'Part Number', 'Item Description', 'PR Desc', 'Franco', 'Qty', 'Creation Date', 'Approved Date', 'PR Line Status',
-      'Priority', 'Ultimate Destination Date', 'Deliver-to-Location', 'Requester', 'Equipment', 'Department',
-      'PO Number', 'Supplier', 'TOP', 'PO Status', 'Qty', 'UoM', 'Unit Cost', 'Value', 'Currency', 'Home Currency',
-      'Buyer', 'Creation Date', 'Approved Date (first time)', 'Approved Date (revision)', 'Date of Supply',
-      'Expected Delivery Date', 'Brand', 'Outstanding Qty', 'Canceled Quantity', 'Canceled Date', 'Received Qty',
-      'Receipt Number', 'Receipt Date', 'Issued Date', 'PR Approve Lead Time', 'PO Approve Lead Time',
-      'Supply Lead Time', 'KPI Value (%)', 'Receive Date to Ultimate Destination Date (%)',
-      'Receive Date to Expected Delivery Date (%)', 'Estimated Time Arrival', 'Total Days',
-    ];
-    const aoa: unknown[][] = [headers];
+    const aoa: unknown[][] = [PO_OPEN_HEADERS];
     computePRGRMetrics(state).forEach((r) => {
-      aoa.push([
-        r.buName || 'SMA_GAG',
-        r.prNumber || '',
-        r.msrNumber || '',
-        r.msrStatus || (r.poNumber ? 'Closed' : 'PR Processed'),
-        r.msrCreationDate || r.approvedDate || '',
-        r.msrApprovedDate || r.approvedDate || '',
-        r.msrType || 'Regular',
-        r.itemNumber || '',
-        r.description || '',
-        r.prDesc || r.remarks || '',
-        r.franco || 'GAG',
-        r.prQty ?? r.qtyPo,
-        r.prCreationDate || r.approvedDate || '',
-        r.approvedDate || '',
-        r.prLineStatus || 'APPROVED',
-        r.priority || '',
-        r.ultimateDestDate || r.approvedDate || '',
-        r.deliverToLocation || 'GAG - C0013W1',
-        r.requester || 'INV GAG LOGISTIC',
-        r.equip || 'GENERAL',
-        r.dept || 'MNTC',
-        r.poNumber || '',
-        r.supplier || '-',
-        r.top || '60 Hari',
-        r.poStatus || (r.isOpen ? 'OPEN' : 'CLOSED'),
-        r.qtyPo,
-        r.uom || 'Each',
-        r.unitCost,
-        r.totalValue ?? r.qtyPo * r.unitCost,
-        r.currency || 'IDR',
-        r.homeCurrency ?? r.qtyPo * r.unitCost,
-        r.buyer || '',
-        r.poCreationDate || r.approvedDate || '',
-        r.approvedDateFirst || r.approvedDate || '',
-        r.approvedDateRevision || '',
-        r.dateOfSupply || '',
-        r.expectedDeliveryDate || '',
-        r.brand || '',
-        r.realQtyOpen,
-        r.cancelQty || 0,
-        r.canceledDate || '',
-        r.receivedQty,
-        r.receiptNumber || '',
-        r.receiptDate || '',
-        r.issuedDate || '',
-        r.prApproveLeadTime ?? 0,
-        r.poApproveLeadTime ?? 0,
-        r.supplyLeadTime ?? r.actualLeadDays,
-        r.kpiValuePct ?? '%',
-        r.receiveToUltimatePct ?? '%',
-        r.receiveToExpectedPct ?? '%',
-        r.eta || '',
-        r.totalDays ?? r.actualLeadDays,
-      ]);
+      aoa.push(buildPOOpenRowValues(r));
     });
-    const ws = applyExcelTableStyling(XLSX.utils.aoa_to_sheet(aoa), headers, aoa.length - 1);
-    XLSX.utils.book_append_sheet(wb, ws, 'PR-GR');
-    XLSX.writeFile(wb, `Template_PR_GR_GAG_${state.sohSyncDate}.xlsx`);
+    const ws = applyExcelTableStyling(XLSX.utils.aoa_to_sheet(aoa), PO_OPEN_HEADERS, aoa.length - 1);
+    XLSX.utils.book_append_sheet(wb, ws, 'PO_OPEN');
+    XLSX.writeFile(wb, `Template_PO_OPEN_GAG_${state.sohSyncDate}.xlsx`);
   } else if (dataset === 'ITEM_MASTER') {
-    const headers = [
-      'Item ID', 'Organization ID', 'CONS PN', 'Item Number',
-      'Description', 'Material Category', 'Material Category Description', 'Long Description', 'Primary UoM',
-      'Item Type', 'Organization Code', 'Purchasing Catalogue', 'Inventory Catalogue', 'Costing Catalogue',
-      'List Price', 'Status', 'Stocked Enabled', 'Inventory Asset Value', 'Purchasing Enabled',
-      'Allow Item Desc Update', 'Inventory Item Flag', 'Costing Enabled', 'Transaction Enabled',
-      'Common Supply Project Demand', 'Revision Control Code', 'ACTIVE (Y/N)',
-    ];
-    const rows = state.masterParts.map((p) => ({
-      'Item ID': p.itemId || '',
-      'Organization ID': p.organizationId || '300000004744115',
-      'CONS PN': getConsPN(p.itemNumber),
-      'Item Number': p.itemNumber,
-      Description: p.description,
-      'Material Category': p.materialCategory || p.catalogue || getMaterialCat3(p.description),
-      'Material Category Description': p.materialCategoryDesc || p.inventoryCatalogue || p.catalogue || 'SPARE PARTS',
-      'Long Description': p.longDescription || getConsPN(p.itemNumber),
-      'Primary UoM': p.uom,
-      'Item Type': p.itemType || p.catalogue || getMaterialCat3(p.description),
-      'Organization Code': p.organizationCode || 'SMIO',
-      'Purchasing Catalogue': p.purchasingCatalogue || 'SPARE PARTS/CONSUMABLES',
-      'Inventory Catalogue': p.inventoryCatalogue || p.catalogue || 'SPARE PARTS/CONSUMABLES',
-      'Costing Catalogue': p.costingCatalogue || 'CONSUMABLE VALUATED',
-      'List Price': p.listPrice ?? p.unitValue,
-      Status: p.statusText || (p.isActive === false ? 'Inactive' : 'Active'),
-      'Stocked Enabled': p.stockedEnabled || 'Yes',
-      'Inventory Asset Value': p.inventoryAssetValue || 'Yes',
-      'Purchasing Enabled': p.purchasingEnabled || 'Y',
-      'Allow Item Desc Update': p.allowItemDescUpdate || 'Y',
-      'Inventory Item Flag': p.inventoryItemFlag || 'Y',
-      'Costing Enabled': p.costingEnabled || 'Y',
-      'Transaction Enabled': p.transactionEnabled || 'Y',
-      'Common Supply Project Demand': p.commonSupplyProjectDemand || 'Y',
-      'Revision Control Code': p.revisionControlCode || p.revision || '1',
-      'ACTIVE (Y/N)': p.isActive === false ? 'N' : 'Y',
-    }));
-    const ws = applyExcelTableStyling(XLSX.utils.json_to_sheet(rows, { header: headers }), headers, rows.length);
-    XLSX.utils.book_append_sheet(wb, ws, 'ITEM MASTER');
-    XLSX.writeFile(wb, `Template_ITEM_MASTER_GAG_${state.sohSyncDate}.xlsx`);
+    const rows = state.masterParts.map((p) => {
+      const sohTotal = (p.oracleSoh || 0) + (p.oracleBacklogSoh || 0) + (p.oracleGst01Soh || 0);
+      const subinv = (p.oracleBacklogSoh || 0) > 0 && !(p.oracleSoh || 0)
+        ? 'BACKLOG'
+        : (p.oracleGst01Soh || 0) > 0 && !(p.oracleSoh || 0)
+          ? 'GST01'
+          : 'HUBWH';
+      const unitVal = Number(p.unitValue) || 0;
+      return {
+        Organization: p.sohOrg || p.organizationCode || 'C0013W1',
+        Item: p.itemNumber,
+        Description: p.description,
+        Active: p.isActive === false ? 'N' : 'Y',
+        Stockable: p.stockableFlag || p.stockedEnabled || 'Y',
+        Purchasable: p.purchasableFlag || p.purchasingEnabled || 'Y',
+        Transactable: p.transactableFlag || p.transactionEnabled || 'Y',
+        Project: p.project || '',
+        Task: p.task || '',
+        SOH: sohTotal,
+        UOM: p.uom,
+        'Serial Number': p.sn || '',
+        Subinventory: subinv,
+        Locator: subinv === 'BACKLOG' ? p.locBacklog || '' : subinv === 'GST01' ? p.locGst01 || 'GST01' : p.locHubwh || '',
+        Price: p.listPrice ?? unitVal,
+        Catalogue: p.catalogue || p.inventoryCatalogue || getMaterialCat3(p.description),
+        Commodity: p.commodity || p.materialCategoryDesc || p.inventoryCatalogue || p.catalogue || '',
+        'Value/Item': unitVal,
+        'Value Total': p.totalValue ?? sohTotal * unitVal,
+        'Valuation Unit': p.valuationUnit || `SGAGCO-${p.sohOrg || 'C0013W1'}`,
+        Storage: p.storage || subinv,
+        'Last GR': p.lastGrDate || '',
+        'Last GR Remark': p.lastGrRemark || p.lastGrType || '',
+        Rank: p.rank || '',
+        MM: p.mm || '',
+        Now: p.nowFlag || '',
+        'Aging Last GR': p.agingLastGr ?? '',
+        OC: p.oc || '',
+        'OC Level': p.ocLevel || '',
+        'OC & Rank': p.ocAndRank || '',
+        'Move Category': p.moveCategory || '',
+      };
+    });
+    const ws = applyExcelTableStyling(XLSX.utils.json_to_sheet(rows, { header: MASTER_HEADERS }), MASTER_HEADERS, rows.length);
+    XLSX.utils.book_append_sheet(wb, ws, 'DATA_MASTER');
+    XLSX.writeFile(wb, `Template_DATA_MASTER_GAG_${state.sohSyncDate}.xlsx`);
   } else if (dataset === 'START_STOCK') {
     const yearLabel = (state.sohSyncDate || '2026').slice(0, 4) || '2026';
     const qtyCol = `START QTY ${yearLabel}`;
@@ -502,11 +709,12 @@ export function downloadDatasetTemplate(dataset: DatasetType, state: AppState) {
       'ID SMAG': g.smagId,
       'NAMA KARYAWAN': g.employeeName,
       'PROSES BY': g.prosesBy,
+      REMARKS: g.remarks || '',
     }));
     const headers = [
       'TANGGAL', 'SHIFT', 'SUB INVENTORY', 'NO DOKUMEN', 'DEPT', 'ITEM NUMBER',
       'DESCRIPTION', 'QTY', 'UOM', 'EQUIP CODE', 'UNIT NUMBER', 'ID SMA', 'ID SMAG',
-      'NAMA KARYAWAN', 'PROSES BY',
+      'NAMA KARYAWAN', 'PROSES BY', 'REMARKS',
     ];
     const ws = applyExcelTableStyling(XLSX.utils.json_to_sheet(rows, { header: headers }), headers, rows.length);
     XLSX.utils.book_append_sheet(wb, ws, 'GI');
@@ -558,6 +766,7 @@ export function exportSpecificDataset(dataset: DatasetType, state: AppState) {
       'ID SMAG': g.smagId,
       'NAMA KARYAWAN': g.employeeName,
       'PROSES BY': g.prosesBy,
+      REMARKS: g.remarks || '',
       STATUS: g.status,
     }));
     const grWs = applyExcelTableStyling(
@@ -820,8 +1029,12 @@ export async function parseDedicatedImport(
   sheetUsed: string;
   deactivatedCount?: number;
   uniqueSkuCount?: number;
+  issues: ImportIssue[];
+  skippedCount: number;
+  limitReached: boolean;
 }> {
   onProgress?.(5, `Membaca file ${file.name}...`);
+  assertSafeExcelFileSize(file);
   const buf = await file.arrayBuffer();
   await yieldToMainThread();
   onProgress?.(20, `Membuka workbook Excel...`);
@@ -842,13 +1055,41 @@ export async function parseDedicatedImport(
   }
   await yieldToMainThread();
 
-  const nextState = cloneAppStateShallow(state);
+  let nextState = cloneAppStateShallow(state);
   const partIndex = buildPartIndex(nextState.masterParts);
   const g = (row: unknown[], keys: string[]) => getMatrixField(row, colMap, keys);
   let count = 0;
+  let skippedCount = 0;
   let deactivatedCount = 0;
   let uniqueSkuCount = 0;
+  let limitReached = false;
+  const issues: ImportIssue[] = [];
+  const issueNow = new Date().toLocaleString('id-ID');
+  const pushIssue = (rowNo: number, itemOrRef: string, reason: string, severity: ImportIssue['severity'] = 'WARN') => {
+    if (issues.length < 300) {
+      issues.push({
+        id: `ISS-${Date.now()}-${rowNo}-${issues.length}`,
+        timestamp: issueNow,
+        dataset,
+        fileName: file.name,
+        rowNo,
+        itemOrRef: itemOrRef || '-',
+        reason,
+        severity,
+      });
+    }
+  };
+  const MAX_RECOMMENDED_ROWS = 25000;
   const totalRows = dataRows.length;
+  if (totalRows > MAX_RECOMMENDED_ROWS) {
+    limitReached = true;
+    pushIssue(
+      0,
+      `${totalRows} Baris`,
+      `Jumlah baris melebihi batas nyaman browser (${MAX_RECOMMENDED_ROWS.toLocaleString('id-ID')} baris). Disarankan arsip data lama agar tetap cepat.`,
+      'LIMIT'
+    );
+  }
 
   if (dataset === 'SOH') {
     const shouldSyncStart = syncStartWithSoh ?? !state.hasStartStock;
@@ -882,19 +1123,23 @@ export async function parseDedicatedImport(
         'PART NUMBER',
         'Item',
       ]).toUpperCase();
-      if (!itemNo) continue;
+      if (!itemNo) {
+        skippedCount++;
+        pushIssue(idx + 2, g(r, ['Description', 'DESCRIPTION']).slice(0, 24), 'Item Number kosong — baris dilewati');
+        continue;
+      }
       const soh = parseExcelNumber(
-        g(r, ['SoH', 'SOH', 'SOH ORACLE', 'On Hand', 'ON HAND', 'QTY ON HAND', 'QTY', 'ONHAND'])
+        g(r, ['Stock-on-Hand', 'STOCK-ON-HAND', 'SoH', 'SOH', 'SOH ORACLE', 'On Hand', 'ON HAND', 'QTY ON HAND', 'QTY', 'ONHAND'])
       );
-      const val = parseExcelNumber(g(r, ['Total Value', 'TOTAL VALUE', 'Value', 'VALUE', 'STOCK VALUE']));
-      const unitCostDirect = parseExcelNumber(g(r, ['Unit Value', 'UNIT VALUE', 'UNIT COST', 'PRICE']));
-      const listPriceVal = parseExcelNumber(g(r, ['List Price', 'LIST PRICE']));
+      const val = parseExcelNumber(g(r, ['Total Value', 'TOTAL VALUE', 'Value Total', 'Value', 'VALUE', 'STOCK VALUE']));
+      const unitCostDirect = parseExcelNumber(g(r, ['Unit Value', 'UNIT VALUE', 'Value/Item', 'UNIT COST', 'PRICE']));
+      const listPriceVal = parseExcelNumber(g(r, ['List Price', 'LIST PRICE', 'Price', 'PRICE']));
       const desc = g(r, ['Description', 'Item Description', 'DESCRIPTION', 'ITEM DESC']).toUpperCase();
       const longDescCode = g(r, ['Long Description', 'LONG DESCRIPTION']).toUpperCase();
-      const cat = g(r, ['Catalogue', 'CATALOGUE', 'Category', 'CAT']).toUpperCase();
+      const cat = g(r, ['Purchasing Catalogue', 'PURCHASING CATALOGUE', 'Catalogue', 'CATALOGUE', 'Category', 'CAT']).toUpperCase();
       const loc = g(r, ['Locator', 'LOCATOR', 'Locator HUBWH', 'BIN']).toUpperCase();
       const uom = g(r, ['Primary UoM', 'UoM', 'UOM', 'Primary UOM']) || 'Ea';
-      const rawOrg = g(r, ['Organization', 'ORGANIZATION', 'Org']).toUpperCase() || 'C0013W1';
+      const rawOrg = g(r, ['Organization Code', 'ORGANIZATION CODE', 'Organization', 'ORGANIZATION', 'Org']).toUpperCase() || 'C0013W1';
       const rawActiveCol = g(r, ['Active', 'ACTIVE', 'ACTIVE (Y/N)']).toUpperCase();
       const rowIsActive = rawActiveCol === 'N' || rawActiveCol === 'NO' || rawActiveCol === 'INACTIVE' ? false : true;
       const rawSubinv = g(r, [
@@ -921,15 +1166,21 @@ export async function parseDedicatedImport(
       if (!seenInFile.has(itemNo)) {
         seenInFile.add(itemNo);
         const invFlag = g(r, ['Inventory Item', 'Inventory Item Flag']).toUpperCase() || undefined;
-        const stFlag = g(r, ['Stockable', 'Stocked Enabled']).toUpperCase() || undefined;
-        const purFlag = g(r, ['Purchasable', 'Purchasing Enabled']).toUpperCase() || undefined;
+        const stFlag = g(r, ['Stock Enabled', 'Stockable', 'Stocked Enabled']).toUpperCase() || undefined;
+        const purFlag = g(r, ['Purchasing Enabled', 'Purchasable']).toUpperCase() || undefined;
         const trFlag = g(r, ['Transactable', 'Transaction Enabled']).toUpperCase() || undefined;
         const ucFlag = g(r, ['Use Cost', 'Use Cost Flag']).toUpperCase() || undefined;
-        const revVal = g(r, ['Revision', 'Revision Control Code']) || undefined;
+        const commonSup = g(r, ['Common Supply', 'Common Supply Project Demand']).toUpperCase() || undefined;
+        const revVal = g(r, ['Revision Control', 'Revision', 'Revision Control Code']) || undefined;
         const projVal = g(r, ['Project']) || undefined;
         const taskVal = g(r, ['Task']) || undefined;
-        const snVal = g(r, ['SN']) || undefined;
+        const snVal = g(r, ['Serial Number', 'SN']) || undefined;
         const valUnit = g(r, ['Valuation Unit']).toUpperCase() || undefined;
+        const srcVal = g(r, ['Source', 'SOURCE']) || undefined;
+        const msrPrioVal = g(r, ['MSR Priority', 'MSR PRIORITY']) || undefined;
+        const remarksVal = g(r, ['Remarks', 'REMARKS']) || undefined;
+        const lastGrDateVal = g(r, ['Last GR Date', 'LAST GR DATE']) || undefined;
+        const lastGrTypeVal = g(r, ['Last GR Type', 'LAST GR TYPE']) || undefined;
 
         if (existing) {
           existing.isActive = rowIsActive;
@@ -968,6 +1219,13 @@ export async function parseDedicatedImport(
           if (listPriceVal > 0) existing.listPrice = listPriceVal;
           if (val > 0) existing.totalValue = val;
           if (valUnit) existing.valuationUnit = valUnit;
+          if (cat) existing.purchasingCatalogue = cat;
+          if (commonSup) existing.commonSupplyProjectDemand = commonSup;
+          if (srcVal) existing.source = srcVal;
+          if (msrPrioVal) existing.msrPriority = msrPrioVal;
+          if (remarksVal) existing.remarks = remarksVal;
+          if (lastGrDateVal) existing.lastGrDate = lastGrDateVal;
+          if (lastGrTypeVal) existing.lastGrType = lastGrTypeVal;
           partIndex.register(existing);
         } else {
           const created: AppState['masterParts'][number] = {
@@ -988,19 +1246,27 @@ export async function parseDedicatedImport(
             unitValue: computedUnitVal,
             isActive: rowIsActive,
             sohOrg: rawOrg,
+            organizationCode: rawOrg,
             longDescription: longDescCode || undefined,
             inventoryItemFlag: invFlag,
             stockableFlag: stFlag,
             purchasableFlag: purFlag,
             transactableFlag: trFlag,
             useCostFlag: ucFlag,
+            commonSupplyProjectDemand: commonSup,
             revision: revVal,
             project: projVal,
             task: taskVal,
             sn: snVal,
+            purchasingCatalogue: cat || undefined,
             listPrice: listPriceVal > 0 ? listPriceVal : undefined,
             totalValue: val > 0 ? val : undefined,
             valuationUnit: valUnit,
+            source: srcVal,
+            msrPriority: msrPrioVal,
+            remarks: remarksVal,
+            lastGrDate: lastGrDateVal,
+            lastGrType: lastGrTypeVal,
           };
           nextState.masterParts.push(created);
           partIndex.register(created);
@@ -1032,10 +1298,29 @@ export async function parseDedicatedImport(
     uniqueSkuCount = seenInFile.size;
     deactivatedCount = nextState.masterParts.filter((p) => p.isActive === false).length;
     nextState.sohSyncDate = syncDateToUse;
-    if (shouldSyncStart) {
-      nextState.sohBaselineEpoch = Date.now();
-    }
+    nextState.sohBaselineEpoch = Date.now();
     nextState.sohSourceRowCount = count;
+
+    // Reset existing Lubricant SKUs' opening stock cleanly from fresh Oracle SOH baseline
+    if (nextState.lubricantData) {
+      const partLookup = new Map(
+        nextState.masterParts.map((p) => [String(p.itemNumber || '').trim().toUpperCase(), p])
+      );
+      nextState.lubricantData = {
+        ...nextState.lubricantData,
+        skus: nextState.lubricantData.skus.map((s) => {
+          const k = String(s.itemNumber || '').trim().toUpperCase();
+          const mp = partLookup.get(k);
+          if (!mp) return s;
+          const oracleQty = computePartLubeOracleSoh(mp);
+          return {
+            ...s,
+            openingDrum: oracleQty,
+            oracleSohQty: oracleQty,
+          };
+        }),
+      };
+    }
   } else if (dataset === 'PRGR') {
     const syncDateToUse = customSyncDate || nextState.sohSyncDate || new Date().toISOString().slice(0, 10);
     const freshPrgrList: AppState['prgrList'] = [];
@@ -1048,46 +1333,53 @@ export async function parseDedicatedImport(
       }
       const r = dataRows[idx];
       const pr = g(r, ['PR Number', 'PR NUMBER', 'PR NO', 'PR', 'PR_NUMBER']).toUpperCase();
-      const po = g(r, ['PO Number', 'PO NUMBER', 'PO NO', 'PO', 'PO_NUMBER']).toUpperCase();
+      const po = g(r, ['PO/CR Number', 'PO/CR NUMBER', 'PO Number', 'PO NUMBER', 'PO NO', 'PO', 'PO_NUMBER']).toUpperCase();
       if (!po && !pr) continue;
       const msr = g(r, ['MSR Number', 'MSR NUMBER', 'MSR NO', 'MSR', 'SRO', 'MSR_NUMBER']).toUpperCase();
       const itemNo = g(r, ['Part Number', 'ITEM NUMBER', 'Item Number', 'ITEM CODE', 'ITEM']).toUpperCase();
-      const prQtyRaw = g(r, ['Qty__1', 'PR Qty', 'QTY PR']);
-      const poQtyRaw = g(r, ['Qty__2', 'Qty2', 'Qty 2', 'PO Qty', 'QTY PO', 'Qty', 'QTY_PO']);
+      const prQtyRaw = g(r, ['PR Line Quantity', 'Qty__1', 'PR Qty', 'QTY PR']);
+      const poQtyRaw = g(r, ['PO Line Quantity', 'Qty__2', 'Qty2', 'Qty 2', 'PO Qty', 'QTY PO', 'Qty', 'QTY_PO']);
       const prQtyVal = parseExcelNumber(prQtyRaw);
       const poQtyVal = parseExcelNumber(poQtyRaw);
-      const poStatusRaw = g(r, ['PO Status', 'PO STATUS']);
+      const poStatusRaw = g(r, ['PO/CR Line Status', 'PO/CR LINE STATUS', 'PO Status', 'PO STATUS']);
       const poStatusUpper = poStatusRaw.toUpperCase();
       const effectiveQtyPo = poStatusUpper.includes('CANCEL')
         ? 0
         : poQtyRaw !== ''
           ? poQtyVal
           : prQtyVal;
-      const recvQtyVal = parseExcelNumber(g(r, ['Received Qty', 'RECEIVED QTY']));
-      const outQtyVal = parseExcelNumber(g(r, ['Outstanding Qty', 'OUTSTANDING QTY']));
-      const unitCostVal = parseExcelNumber(g(r, ['Unit Cost', 'UNIT COST', 'PRICE', 'UNIT PRICE']));
-      const totalValueVal = parseExcelNumber(g(r, ['Value', 'VALUE', 'TOTAL VALUE']));
+      const recvQtyVal = parseExcelNumber(g(r, ['Total Received Quantity', 'Received Qty', 'RECEIVED QTY', 'Receipt Quantity']));
+      const receiptQtyOnly = parseExcelNumber(g(r, ['Receipt Quantity', 'RECEIPT QUANTITY']));
+      const outQtyVal = parseExcelNumber(g(r, ['O/S Supply', 'O/S SUPPLY', 'Outstanding Qty', 'OUTSTANDING QTY']));
+      const unitCostVal = parseExcelNumber(g(r, ['PO Line Price', 'Unit Cost', 'UNIT COST', 'PRICE', 'UNIT PRICE']));
+      const totalValueVal = parseExcelNumber(g(r, ['PO Line Value', 'Value', 'VALUE', 'TOTAL VALUE']));
       const homeCurrVal = parseExcelNumber(g(r, ['Home Currency', 'HOME CURRENCY']));
 
       const rawApproved = g(r, [
+        'PO Approved Date (first)',
         'Approved Date (first time)',
         'Approved Date(first time)',
+        'PO Approved Date (revision)',
+        'PR Approved Date',
         'Approved Date',
         'APPROVED DATE',
         'PO APPROVED DATE',
+        'PO Creation Date',
         'Creation Date__2',
         'DATE',
       ]);
 
       const msrCreateRaw = g(r, ['MSR Creation Date']);
       const msrAppRaw = g(r, ['MSR Approved Date']);
-      const prCreateRaw = g(r, ['Creation Date__1', 'PR Creation Date']);
-      const ultDestRaw = g(r, ['Ultimate Destination Date']);
-      const poCreateRaw = g(r, ['Creation Date__2', 'PO Creation Date']);
-      const appFirstRaw = g(r, ['Approved Date (first time)', 'Approved Date(first time)']);
-      const appRevRaw = g(r, ['Approved Date (revision)']);
+      const prCreateRaw = g(r, ['PR Creation Date', 'Creation Date__1']);
+      const prAppRaw = g(r, ['PR Approved Date']);
+      const prAppFirstRaw = g(r, ['PR Approved Date (first)']);
+      const needByRaw = g(r, ['Need By Date', 'Ultimate Destination Date']);
+      const poCreateRaw = g(r, ['PO Creation Date', 'Creation Date__2']);
+      const appFirstRaw = g(r, ['PO Approved Date (first)', 'Approved Date (first time)', 'Approved Date(first time)']);
+      const appRevRaw = g(r, ['PO Approved Date (revision)', 'Approved Date (revision)']);
       const dosRaw = g(r, ['Date of Supply']);
-      const expDelRaw = g(r, ['Expected Delivery Date']);
+      const expDelRaw = g(r, ['Promised Delivery Date', 'Expected Delivery Date']);
       const cancelDateRaw = g(r, ['Canceled Date']);
       const recvDateRaw = g(r, ['Receipt Date', 'RECEIPT DATE', 'GR Date', 'GR DATE']);
       const issuedDateRaw = g(r, ['Issued Date']);
@@ -1103,21 +1395,25 @@ export async function parseDedicatedImport(
         equip: g(r, ['Equipment', 'EQUIPMENT', 'EQUIP', 'UNIT']).toUpperCase() || 'GENERAL',
         approvedDate: normalizeExcelDate(rawApproved, syncDateToUse),
         qtyPo: effectiveQtyPo,
-        cancelQty: parseExcelNumber(g(r, ['Canceled Quantity', 'CANCEL QTY', 'CANCEL', 'CANCEL_QTY'])),
+        cancelQty: parseExcelNumber(g(r, ['Canceled Qty', 'Canceled Quantity', 'CANCEL QTY', 'CANCEL', 'CANCEL_QTY'])),
         unitCost: unitCostVal,
         supplier: g(r, ['Supplier', 'SUPPLIER']).toUpperCase() || undefined,
-        buName: g(r, ['Bu Name', 'BU NAME']) || undefined,
+        remarks: g(r, ['Remarks', 'REMARKS']) || undefined,
+        buName: g(r, ['BU Name', 'Bu Name', 'BU NAME']) || undefined,
         msrStatus: g(r, ['MSR Status', 'MSR STATUS']) || undefined,
         msrCreationDate: msrCreateRaw ? normalizeExcelDate(msrCreateRaw, '') : undefined,
         msrApprovedDate: msrAppRaw ? normalizeExcelDate(msrAppRaw, '') : undefined,
         msrType: g(r, ['MSR Type']) || undefined,
-        prDesc: g(r, ['PR Desc', 'PR DESC']) || undefined,
+        prDesc: g(r, ['PR Description', 'PR Desc', 'PR DESC']) || undefined,
         franco: g(r, ['Franco', 'FRANCO']).toUpperCase() || undefined,
         prQty: prQtyVal || undefined,
         prCreationDate: prCreateRaw ? normalizeExcelDate(prCreateRaw, '') : undefined,
+        prApprovedDate: prAppRaw ? normalizeExcelDate(prAppRaw, '') : undefined,
+        prApprovedDateFirst: prAppFirstRaw ? normalizeExcelDate(prAppFirstRaw, '') : undefined,
         prLineStatus: g(r, ['PR Line Status']) || undefined,
-        ultimateDestDate: ultDestRaw ? normalizeExcelDate(ultDestRaw, '') : undefined,
-        deliverToLocation: g(r, ['Deliver-to-Location']) || undefined,
+        ultimateDestDate: needByRaw ? normalizeExcelDate(needByRaw, '') : undefined,
+        needByDate: needByRaw ? normalizeExcelDate(needByRaw, '') : undefined,
+        deliverToLocation: g(r, ['Deliver To Location', 'Deliver-to-Location']) || undefined,
         requester: g(r, ['Requester']) || undefined,
         top: g(r, ['TOP']) || undefined,
         poStatus: poStatusRaw || undefined,
@@ -1125,7 +1421,7 @@ export async function parseDedicatedImport(
         totalValue: totalValueVal || undefined,
         currency: g(r, ['Currency']) || undefined,
         homeCurrency: homeCurrVal || undefined,
-        buyer: g(r, ['Buyer']) || undefined,
+        buyer: g(r, ['PO Buyer', 'Buyer']) || undefined,
         poCreationDate: poCreateRaw ? normalizeExcelDate(poCreateRaw, '') : undefined,
         approvedDateFirst: appFirstRaw ? normalizeExcelDate(appFirstRaw, '') : undefined,
         approvedDateRevision: appRevRaw ? normalizeExcelDate(appRevRaw, '') : undefined,
@@ -1135,17 +1431,33 @@ export async function parseDedicatedImport(
         outstandingQty: Number.isFinite(outQtyVal) ? outQtyVal : undefined,
         canceledDate: cancelDateRaw ? normalizeExcelDate(cancelDateRaw, '') : undefined,
         receivedQtyExcel: recvQtyVal,
+        receiptQuantity: receiptQtyOnly || undefined,
         receiptNumber: g(r, ['Receipt Number']) || undefined,
         receiptDate: recvDateRaw ? normalizeExcelDate(recvDateRaw, '') : undefined,
         issuedDate: issuedDateRaw ? normalizeExcelDate(issuedDateRaw, '') : undefined,
         prApproveLeadTime: g(r, ['PR Approve Lead Time']) || undefined,
         poApproveLeadTime: g(r, ['PO Approve Lead Time']) || undefined,
         supplyLeadTime: g(r, ['Supply Lead Time']) || undefined,
+        needByToReceiveTotalDays: g(r, ['Need by To Receive Total Days']) || undefined,
+        promisedToReceiveTotalDays: g(r, ['Promised To Receive Total Days']) || undefined,
+        occuringLeadTime: g(r, ['Occuring Lead Time']) || undefined,
+        discountType: g(r, ['Discount Type']) || undefined,
+        discount: g(r, ['Discount']) || undefined,
+        discountAmount: g(r, ['Discount Amount']) || undefined,
+        priceAfterDiscount: g(r, ['Price After Discount']) || undefined,
+        valueAfterDiscount: g(r, ['Value After Discount']) || undefined,
+        ltPo: g(r, ['LT PO']) || undefined,
+        ltGr: g(r, ['LT GR']) || undefined,
+        poLineNumber: g(r, ['PO Line Number']) || undefined,
         kpiValuePct: g(r, ['KPI Value (%)']) || undefined,
         receiveToUltimatePct: g(r, ['Receive Date to Ultimate Destination Date (%)']) || undefined,
         receiveToExpectedPct: g(r, ['Receive Date to Expected Delivery Date (%)']) || undefined,
-        eta: g(r, ['Estimated Time Arrival']) || undefined,
-        totalDays: g(r, ['Total Days']) || undefined,
+        eta: g(r, ['ESTIMATED_TIME_ARRIVAL2', 'Estimated Time Arrival']) || undefined,
+        totalDays: g(r, ['Occuring Lead Time', 'Total Days']) || undefined,
+        statusName: g(r, ['Status Name']) || undefined,
+        reasonName: g(r, ['Reason Name']) || undefined,
+        group: g(r, ['Group']) || undefined,
+        expediteName: g(r, ['Expedite Name']) || undefined,
       };
 
       const dedupeKey = `${newEntry.poNumber}|${itemNo}|${msr}|${pr}`;
@@ -1169,16 +1481,21 @@ export async function parseDedicatedImport(
         await yieldToMainThread();
       }
       const r = dataRows[idx];
-      const explicitItemNo = g(r, ['ITEM NUMBER', 'Item Number', 'PART NUMBER', 'ITEM CODE']).toUpperCase();
+      const explicitItemNo = g(r, ['Item', 'ITEM', 'ITEM NUMBER', 'Item Number', 'PART NUMBER', 'ITEM CODE']).toUpperCase();
       const longDescCode = g(r, ['Long Description', 'LONG DESCRIPTION']).toUpperCase();
       const itemIdVal = g(r, ['Item ID', 'ITEM ID']);
       const orgIdVal = g(r, ['Organization ID', 'ORGANIZATION ID']);
+      const orgVal = g(r, ['Organization', 'ORGANIZATION', 'Organization Code']).toUpperCase();
       const desc = g(r, ['Description', 'DESCRIPTION', 'Item Description']).toUpperCase();
       const itemNo = explicitItemNo || longDescCode;
-      if (!itemNo) continue;
+      if (!itemNo) {
+        skippedCount++;
+        pushIssue(idx + 2, desc.slice(0, 24), 'Kolom Item / Item Number kosong — baris dilewati');
+        continue;
+      }
 
-      const rawActive = g(r, ['ACTIVE (Y/N)', 'ACTIVE', 'STATUS ACTIVE', 'Status', 'STATUS']).toUpperCase();
-      const invFlag = g(r, ['Inventory Item Flag']).toUpperCase();
+      const rawActive = g(r, ['Active', 'ACTIVE (Y/N)', 'ACTIVE', 'STATUS ACTIVE', 'Status', 'STATUS']).toUpperCase();
+      const invFlag = g(r, ['Inventory Item Flag', 'Inventory Item']).toUpperCase();
       const parsedActive =
         rawActive === 'N' || rawActive === 'NO' || rawActive === 'NON-ACTIVE' || rawActive === 'INACTIVE' || rawActive === '0'
           ? false
@@ -1194,43 +1511,75 @@ export async function parseDedicatedImport(
       }
 
       const isActive = parsedActive !== undefined ? parsedActive : existing ? existing.isActive !== false : true;
-      const listPriceVal = parseExcelNumber(g(r, ['List Price', 'LIST PRICE', 'UNIT VALUE', 'UNIT COST']));
-      const matCat = g(r, ['Material Category']).toUpperCase();
+      const listPriceVal = parseExcelNumber(g(r, ['Price', 'PRICE', 'List Price', 'LIST PRICE', 'UNIT VALUE', 'UNIT COST']));
+      const valPerItem = parseExcelNumber(g(r, ['Value/Item', 'VALUE/ITEM', 'Unit Value', 'UNIT VALUE']));
+      const valTotal = parseExcelNumber(g(r, ['Value Total', 'VALUE TOTAL', 'Total Value', 'TOTAL VALUE']));
+      const sohColVal = parseExcelNumber(g(r, ['SOH', 'SoH', 'Stock-on-Hand', 'START HUBWH']));
+      const rawSubinv = g(r, ['Subinventory', 'SUBINVENTORY', 'SUB INVENTORY']).toUpperCase();
+      const subTarget = rawSubinv ? normSubinv(rawSubinv) : 'HUBWH';
+      const locColVal = g(r, ['Locator', 'LOCATOR', 'LOCATOR HUBWH']).toUpperCase();
+      const catVal = g(r, ['Catalogue', 'CATALOGUE', 'Material Category', 'Inventory Catalogue']).toUpperCase();
+      const commodityVal = g(r, ['Commodity', 'COMMODITY', 'Material Category Description']).toUpperCase();
+      const effectiveUnitVal = valPerItem > 0 ? valPerItem : existing?.unitValue || listPriceVal || 0;
 
       const payload: AppState['masterParts'][number] = {
         itemNumber: existing ? existing.itemNumber : itemNo,
         itemId: itemIdVal || existing?.itemId,
         organizationId: orgIdVal || existing?.organizationId,
+        sohOrg: orgVal || existing?.sohOrg,
         description: desc || existing?.description || 'ITEM BARU',
-        catalogue: matCat || existing?.catalogue || getMaterialCat3(desc || existing?.description || ''),
-        uom: g(r, ['Primary UoM', 'UOM']) || existing?.uom || 'Ea',
-        locHubwh: g(r, ['LOCATOR HUBWH', 'LOCATOR', 'Locator']) || existing?.locHubwh || '0101A0101',
-        locBacklog: g(r, ['LOCATOR BACKLOG', 'LOCATOR BACWH01']) || existing?.locBacklog || '',
-        oracleSoh: existing ? existing.oracleSoh : parseExcelNumber(g(r, ['START HUBWH', 'SoH'])),
-        startHubwh: existing ? existing.startHubwh : parseExcelNumber(g(r, ['START HUBWH', 'SoH'])),
-        startBacklog: existing ? existing.startBacklog : parseExcelNumber(g(r, ['START BACKLOG', 'START BACWH01'])),
+        catalogue: catVal || existing?.catalogue || getMaterialCat3(desc || existing?.description || ''),
+        commodity: commodityVal || existing?.commodity,
+        uom: g(r, ['UOM', 'UoM', 'Primary UoM']) || existing?.uom || 'Ea',
+        locHubwh: subTarget === 'HUBWH' && locColVal ? locColVal : existing?.locHubwh || '0101A0101',
+        locBacklog: subTarget === 'BACKLOG' && locColVal ? locColVal : g(r, ['LOCATOR BACKLOG', 'LOCATOR BACWH01']) || existing?.locBacklog || '',
+        locGst01: subTarget === 'GST01' && locColVal ? locColVal : existing?.locGst01,
+        oracleSoh: sohColVal > 0 && subTarget === 'HUBWH' ? sohColVal : existing ? existing.oracleSoh : 0,
+        oracleBacklogSoh: sohColVal > 0 && subTarget === 'BACKLOG' ? sohColVal : existing?.oracleBacklogSoh,
+        oracleGst01Soh: sohColVal > 0 && subTarget === 'GST01' ? sohColVal : existing?.oracleGst01Soh,
+        startHubwh: existing ? existing.startHubwh : subTarget === 'HUBWH' ? sohColVal : 0,
+        startBacklog: existing ? existing.startBacklog : subTarget === 'BACKLOG' ? sohColVal : 0,
         startUnknown: existing ? existing.startUnknown : 0,
-        unitValue: existing?.unitValue || listPriceVal || 0,
+        unitValue: effectiveUnitVal,
+        totalValue: valTotal > 0 ? valTotal : existing?.totalValue,
         isActive,
-        materialCategory: matCat || existing?.materialCategory,
-        materialCategoryDesc: g(r, ['Material Category Description']).toUpperCase() || existing?.materialCategoryDesc,
+        materialCategory: catVal || existing?.materialCategory,
+        materialCategoryDesc: commodityVal || existing?.materialCategoryDesc,
         longDescription: longDescCode || existing?.longDescription,
         itemType: g(r, ['Item Type']).toUpperCase() || existing?.itemType,
-        organizationCode: g(r, ['Organization Code']).toUpperCase() || existing?.organizationCode,
-        purchasingCatalogue: g(r, ['Purchasing Catalogue']).toUpperCase() || existing?.purchasingCatalogue,
-        inventoryCatalogue: g(r, ['Inventory Catalogue']).toUpperCase() || existing?.inventoryCatalogue,
+        organizationCode: orgVal || existing?.organizationCode,
+        purchasingCatalogue: g(r, ['Purchasing Catalogue']).toUpperCase() || catVal || existing?.purchasingCatalogue,
+        inventoryCatalogue: g(r, ['Inventory Catalogue']).toUpperCase() || catVal || existing?.inventoryCatalogue,
         costingCatalogue: g(r, ['Costing Catalogue']).toUpperCase() || existing?.costingCatalogue,
         listPrice: listPriceVal || existing?.listPrice,
         statusText: g(r, ['Status']) || existing?.statusText || (isActive ? 'Active' : 'Inactive'),
-        stockedEnabled: g(r, ['Stocked Enabled']) || existing?.stockedEnabled,
+        stockableFlag: g(r, ['Stockable', 'Stocked Enabled']).toUpperCase() || existing?.stockableFlag,
+        stockedEnabled: g(r, ['Stockable', 'Stocked Enabled']) || existing?.stockedEnabled,
         inventoryAssetValue: g(r, ['Inventory Asset Value']) || existing?.inventoryAssetValue,
-        purchasingEnabled: g(r, ['Purchasing Enabled']).toUpperCase() || existing?.purchasingEnabled,
+        purchasableFlag: g(r, ['Purchasable', 'Purchasing Enabled']).toUpperCase() || existing?.purchasableFlag,
+        purchasingEnabled: g(r, ['Purchasing Enabled', 'Purchasable']).toUpperCase() || existing?.purchasingEnabled,
         allowItemDescUpdate: g(r, ['Allow Item Desc Update']).toUpperCase() || existing?.allowItemDescUpdate,
         inventoryItemFlag: invFlag || existing?.inventoryItemFlag,
         costingEnabled: g(r, ['Costing Enabled']).toUpperCase() || existing?.costingEnabled,
-        transactionEnabled: g(r, ['Transaction Enabled']).toUpperCase() || existing?.transactionEnabled,
+        transactableFlag: g(r, ['Transactable', 'Transaction Enabled']).toUpperCase() || existing?.transactableFlag,
+        transactionEnabled: g(r, ['Transaction Enabled', 'Transactable']).toUpperCase() || existing?.transactionEnabled,
         commonSupplyProjectDemand: g(r, ['Common Supply Project Demand']).toUpperCase() || existing?.commonSupplyProjectDemand,
         revisionControlCode: g(r, ['Revision Control Code']) || existing?.revisionControlCode,
+        project: g(r, ['Project', 'PROJECT']) || existing?.project,
+        task: g(r, ['Task', 'TASK']) || existing?.task,
+        sn: g(r, ['Serial Number', 'SN']) || existing?.sn,
+        valuationUnit: g(r, ['Valuation Unit', 'VALUATION UNIT']).toUpperCase() || existing?.valuationUnit,
+        storage: g(r, ['Storage', 'STORAGE']).toUpperCase() || existing?.storage,
+        lastGrDate: g(r, ['Last GR', 'LAST GR', 'Last GR Date']) || existing?.lastGrDate,
+        lastGrRemark: g(r, ['Last GR Remark', 'LAST GR REMARK', 'Last GR Type']) || existing?.lastGrRemark,
+        rank: g(r, ['Rank', 'RANK']) || existing?.rank,
+        mm: g(r, ['MM']) || existing?.mm,
+        nowFlag: g(r, ['Now', 'NOW']) || existing?.nowFlag,
+        agingLastGr: g(r, ['Aging Last GR', 'AGING LAST GR']) || existing?.agingLastGr,
+        oc: g(r, ['OC']) || existing?.oc,
+        ocLevel: g(r, ['OC Level', 'OC LEVEL']) || existing?.ocLevel,
+        ocAndRank: g(r, ['OC & Rank', 'OC & RANK']) || existing?.ocAndRank,
+        moveCategory: g(r, ['Move Category', 'MOVE CATEGORY']).toUpperCase() || existing?.moveCategory,
       };
       if (existing) {
         Object.assign(existing, payload);
@@ -1373,8 +1722,15 @@ export async function parseDedicatedImport(
     dataRows.forEach((r, idx) => {
       const itemNo = g(r, ['ITEM NUMBER', 'Item Number', 'ITEM']).toUpperCase();
       const qty = parseExcelNumber(g(r, ['QTY', 'QTY GR', 'QUANTITY']));
-      if (!itemNo || qty <= 0) return;
+      if (!itemNo || qty <= 0) {
+        skippedCount++;
+        pushIssue(idx + 2, itemNo || '-', !itemNo ? 'Item Number GR kosong' : `Qty GR tidak valid (${qty})`);
+        return;
+      }
       const part = partIndex.lookup(itemNo);
+      if (!part) {
+        pushIssue(idx + 2, itemNo, 'Item GR belum ada di Data Master (tetap disimpan)', 'WARN');
+      }
       const rawSubinv = g(r, ['SUB INVENTORY', 'SUBINV', 'SUBINVENTORY', 'STOCK']).toUpperCase() || 'HUBWH';
       const subinv = normSubinv(rawSubinv);
       const dateStr = normalizeExcelDate(g(r, ['TANGGAL', 'DATE', 'GR DATE']), nextState.sohSyncDate);
@@ -1399,12 +1755,14 @@ export async function parseDedicatedImport(
         prosesBy: g(r, ['PROSES BY', 'PIC', 'OPERATOR']).toUpperCase() || 'MUH. RISAL',
         supplier: g(r, ['SUPPLIER']).toUpperCase() || undefined,
         equipment: g(r, ['EQUIPMENT', 'EQUIP']).toUpperCase() || undefined,
+        tankCode: g(r, ['TANGKI', 'TANK', 'STORAGE RECEIVE']).toUpperCase() || undefined,
         priority: g(r, ['PRIORITY']).replace(/[^0-9]/g, '') || undefined,
         receiptNumber: g(r, ['RECEIPT NUMBER', 'RECEIPT']).toUpperCase() || undefined,
         status: 'ACTIVE',
         createdEpoch: nowEpoch + idx,
       };
       nextState.grTransactions.unshift(entry);
+      nextState = syncGRTransactionToState(nextState, entry).nextState;
       count++;
     });
   } else if (dataset === 'GI') {
@@ -1412,8 +1770,15 @@ export async function parseDedicatedImport(
     dataRows.forEach((r, idx) => {
       const itemNo = g(r, ['ITEM NUMBER', 'Item Number', 'ITEM']).toUpperCase();
       const qty = parseExcelNumber(g(r, ['QTY', 'QTY GI', 'QUANTITY']));
-      if (!itemNo || qty <= 0) return;
+      if (!itemNo || qty <= 0) {
+        skippedCount++;
+        pushIssue(idx + 2, itemNo || '-', !itemNo ? 'Item Number GI kosong' : `Qty GI tidak valid (${qty})`);
+        return;
+      }
       const part = partIndex.lookup(itemNo);
+      if (!part) {
+        pushIssue(idx + 2, itemNo, 'Item GI belum ada di Data Master (tetap disimpan)', 'WARN');
+      }
       const rawSubinv = g(r, ['SUB INVENTORY', 'SUBINV', 'SUBINVENTORY', 'STOCK']).toUpperCase() || 'HUBWH';
       const subinv = normSubinv(rawSubinv);
       const dateStr = normalizeExcelDate(g(r, ['TANGGAL', 'DATE', 'GI DATE']), nextState.sohSyncDate);
@@ -1439,16 +1804,23 @@ export async function parseDedicatedImport(
         employeeName: g(r, ['NAMA KARYAWAN', 'PENERIMA', 'EMPLOYEE NAME']).toUpperCase() || '-',
         prosesBy: g(r, ['PROSES BY', 'PIC', 'OPERATOR']).toUpperCase() || 'MUH. RISAL',
         woNumber: g(r, ['WO NUMBER', 'WO']).toUpperCase() || undefined,
+        tankCode: g(r, ['TANGKI', 'TANK', 'STORAGE LOCATION']).toUpperCase() || undefined,
         transactionType: g(r, ['TRANSACTION TYPE']) || undefined,
+        remarks: g(r, ['REMARKS', 'REMARK', 'KETERANGAN', 'CATATAN']).toUpperCase() || undefined,
         status: 'ACTIVE',
         createdEpoch: nowEpoch + idx,
       };
       nextState.giTransactions.unshift(entry);
+      nextState = syncGITransactionToState(nextState, entry).nextState;
       count++;
     });
   }
 
+  if (dataset !== 'EMPLOYEE' && dataset !== 'EQUIPMENT') {
+    nextState = reconcileAllModulesByItemNumber(nextState);
+  }
+
   onProgress?.(100, `Selesai memproses ${count} baris.`);
-  return { nextState, count, sheetUsed, deactivatedCount, uniqueSkuCount };
+  return { nextState, count, sheetUsed, deactivatedCount, uniqueSkuCount, issues, skippedCount, limitReached };
 }
 

@@ -46,7 +46,7 @@ export const workspaceMeta = pgTable('workspace_meta', {
   }>(),
   moduleUpdates: jsonb('module_updates').$type<Record<string, unknown>>(),
   crewPhoto: text('crew_photo').notNull().default(''),
-  supervisorPin: text('supervisor_pin').notNull().default('2026'),
+  supervisorPin: text('supervisor_pin').notNull().default(''),
   updatedByUid: text('updated_by_uid').notNull().default(''),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -194,3 +194,12 @@ export const auditLogs = pgTable(
   },
   (table) => [index('audit_logs_ws_idx').on(table.workspaceId)]
 );
+
+export const workspaceModules = pgTable('workspace_modules', {
+  workspaceId: text('workspace_id').primaryKey(),
+  lubricantData: jsonb('lubricant_data').$type<Record<string, unknown> | null>(),
+  fuelData: jsonb('fuel_data').$type<Record<string, unknown> | null>(),
+  extraData: jsonb('extra_data').$type<Record<string, unknown> | null>(),
+  updatedByUid: text('updated_by_uid').notNull().default(''),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});

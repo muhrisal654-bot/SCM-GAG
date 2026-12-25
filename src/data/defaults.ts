@@ -81,6 +81,7 @@ export const SUBINV_OPTIONS = [
   { value: 'HUBWH', label: 'HUBWH (Main Warehouse)' },
   { value: 'BACKLOG', label: 'BACKLOG' },
   { value: 'GST01', label: 'GST01 (Lubricant / Oil)' },
+  { value: 'FUEL', label: 'FUEL (Solar / BBM — GCT/GFT)' },
   { value: 'UNKNOWN', label: 'UNKNOWN' },
 ];
 
@@ -167,18 +168,18 @@ export const DEFAULT_STATE: AppState = {
   sohSyncDate: getTodayIsoDate(),
   prgrSyncDate: getTodayIsoDate(),
   hasStartStock: false,
-  supervisorPin: '2026',
+  supervisorPin: '',
   signatories: {
     createdBy: 'RIAN BANDOLA',
     checkedBy: 'THULIE G.',
     acknowledgedBy: 'NOVI HERYANTO',
   },
   users: [
-    { username: 'adminserver', name: 'SUPERVISOR KONTROL', role: 'Server', shift: 'DAY SHIFT', pin: '2026' },
-    { username: 'gag-hod', name: 'HEAD OF DEPARTMENT GAG', role: 'Head Of Department', shift: 'DAY SHIFT', pin: 'GAGHOD123' },
-    { username: 'pagi', name: 'MUH. RISAL', role: 'Admin Logistic', shift: 'DAY SHIFT', pin: '1111' },
-    { username: 'malam', name: 'RIFKY KOROPIT', role: 'Admin Logistic', shift: 'NIGHT SHIFT', pin: '2222' },
-    { username: 'viewer', name: 'MANAGEMENT SITE GAG', role: 'VIEWER', shift: 'ALL SHIFT', pin: '0000' },
+    { username: 'adminserver', name: 'SUPERVISOR KONTROL', role: 'Server', shift: 'DAY SHIFT', pin: '' },
+    { username: 'gag-hod', name: 'HEAD OF DEPARTMENT GAG', role: 'Head Of Department', shift: 'DAY SHIFT', pin: '' },
+    { username: 'pagi', name: 'MUH. RISAL', role: 'Admin Logistic', shift: 'DAY SHIFT', pin: '' },
+    { username: 'malam', name: 'RIFKY KOROPIT', role: 'Admin Logistic', shift: 'NIGHT SHIFT', pin: '' },
+    { username: 'viewer', name: 'MANAGEMENT SITE GAG', role: 'VIEWER', shift: 'ALL SHIFT', pin: '' },
   ],
   warehouseStaff: [
     'MUH. RISAL',
@@ -502,6 +503,10 @@ export function computePRGRMetrics(state: AppState): EnrichedPRGRMetric[] {
   });
 }
 
+export function normalizeItemCode(raw?: string | null): string {
+  return String(raw || '').trim().toUpperCase();
+}
+
 export function normSubinv(s: string): string {
   const cleaned = String(s || '')
     .trim()
@@ -509,6 +514,17 @@ export function normSubinv(s: string): string {
     .replace(/[\s-]+/g, '');
   if (cleaned === 'BACWH01' || cleaned === 'BACKLOG') return 'BACKLOG';
   if (cleaned === 'GST01') return 'GST01';
+  if (
+    cleaned === 'FUEL' ||
+    cleaned === 'SOLAR' ||
+    cleaned === 'HSD' ||
+    cleaned === 'BBM' ||
+    cleaned === 'BIOSOLAR' ||
+    cleaned === 'FUELSTATION' ||
+    /^G[CF]T\d+$/.test(cleaned)
+  ) {
+    return 'FUEL';
+  }
   if (cleaned === 'UNKNOWN') return 'UNKNOWN';
   if (cleaned === 'HUBWH') return 'HUBWH';
   return String(s || '').trim().toUpperCase();
@@ -583,6 +599,255 @@ export function isPartOnlyGst01(part: PartMaster, state?: AppState): boolean {
   return isPartOnlyGst01Fast(part, gst01TxItems, otherTxItems);
 }
 
+/**
+ * Unlimited multi-keyword (AND) search across ALL fields of any record/array/object.
+ * Example: "filter cat 320" matches if "filter", "cat", and "320" each appear anywhere in the record.
+ */
+export function matchesUniversalSearch(query: string, source: unknown): boolean {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return true;
+  const tokens = q.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return true;
+
+  let hay = '';
+  if (typeof source === 'string' || typeof source === 'number') {
+    hay = String(source).toLowerCase();
+  } else if (Array.isArray(source)) {
+    const parts: string[] = [];
+    for (let i = 0; i < source.length; i++) {
+      const v = source[i];
+      if (v !== null && v !== undefined && v !== '') parts.push(String(v));
+    }
+    hay = parts.join(' ').toLowerCase();
+  } else if (source && typeof source === 'object') {
+    const values = Object.values(source as Record<string, unknown>);
+    const parts: string[] = [];
+    for (let i = 0; i < values.length; i++) {
+      const v = values[i];
+      if (v !== null && v !== undefined && v !== '' && typeof v !== 'object') {
+        parts.push(String(v));
+      }
+    }
+    hay = parts.join(' ').toLowerCase();
+  } else {
+    return false;
+  }
+
+  for (let i = 0; i < tokens.length; i++) {
+    if (!hay.includes(tokens[i])) return false;
+  }
+  return true;
+}
+
+/**
+ * Exact formula matching Excel:
+ * =IFS(Y2="";"0";Y2>=11;"11-12";Y2>=8;"8-10";Y2>=6;"6-7";Y2>=4;"4-5";Y2>=1;"1-3";TRUE;"0")
+ */
+export function getMmBucket(mmRaw?: number | string | null): '11-12' | '8-10' | '6-7' | '4-5' | '1-3' | '0' {
+  if (mmRaw === null || mmRaw === undefined || String(mmRaw).trim() === '') return '0';
+  const num = Number(String(mmRaw).replace(',', '.'));
+  if (Number.isNaN(num)) {
+    const s = String(mmRaw).trim();
+    if (s === '11-12' || s === '8-10' || s === '6-7' || s === '4-5' || s === '1-3') return s;
+    return '0';
+  }
+  if (num >= 11) return '11-12';
+  if (num >= 8) return '8-10';
+  if (num >= 6) return '6-7';
+  if (num >= 4) return '4-5';
+  if (num >= 1) return '1-3';
+  return '0';
+}
+
+export function getRankFromMmBucket(bucket: '11-12' | '8-10' | '6-7' | '4-5' | '1-3' | '0'): 'A' | 'B' | 'C' | 'D' | 'E' | 'F' {
+  switch (bucket) {
+    case '11-12': return 'A';
+    case '8-10': return 'B';
+    case '6-7': return 'C';
+    case '4-5': return 'D';
+    case '1-3': return 'E';
+    default: return 'F';
+  }
+}
+
+export function getOcBucketFromAgingDays(agingDays: number): 'OC1' | 'OC2' | 'OC3' | 'OC4' | 'OC5' {
+  if (agingDays <= 90) return 'OC1';
+  if (agingDays <= 180) return 'OC2';
+  if (agingDays <= 270) return 'OC3';
+  if (agingDays <= 365) return 'OC4';
+  return 'OC5';
+}
+
+export const TYRE_SIZE_EQUIP_MAP: Array<{ pattern: RegExp; size: string; equipment: string; defaultPlan: number }> = [
+  { pattern: /11\.00[\s-]*R?20/i, size: 'TYRE 11.00 R20', equipment: 'MANHAUL/SERVICE TRUCK HINO', defaultPlan: 4 },
+  { pattern: /12\.00[\s-]*R?20/i, size: 'TYRE 12.00 R20', equipment: 'DUMP TRUCK/WATER TRUCK QUESTER CWE370 / SHACMAN 10 RODA', defaultPlan: 30 },
+  { pattern: /12\.00[\s-]*R?24/i, size: 'TYRE 12.00 R24', equipment: 'DUMP TRUCK/FUEL TRUCK RENAULT K-RANGE / VOLVO FMX 400 / SHACMAN X3000 12-RODA', defaultPlan: 60 },
+  { pattern: /14\.00[\s-]*R?24/i, size: 'TYRE 14.00 R24', equipment: 'MOTOR GRADER 120K/120NG', defaultPlan: 2 },
+  { pattern: /23\.1[\s-]*R?26|23\.01[\s-]*R?26/i, size: 'TYRE 23.1 R26', equipment: 'COMPACTOR BOMAG', defaultPlan: 2 },
+  { pattern: /29\.5[\s-]*R?25/i, size: 'TYRE 29.5 R25', equipment: 'ADT VOLVO A40G', defaultPlan: 4 },
+  { pattern: /265[\s/-]*75[\s-]*R?16/i, size: 'TYRE 265-75 R16', equipment: 'LIGHT VEHICLE', defaultPlan: 2 },
+  { pattern: /265[\s/-]*70[\s-]*R?17/i, size: 'TYRE 265-70 R17', equipment: 'LIGHT VEHICLE', defaultPlan: 2 },
+  { pattern: /7\.50[\s-]*R?16/i, size: 'TYRE 7.50 R16', equipment: 'TRUCK BARANG HINO', defaultPlan: 2 },
+];
+
+export function detectTyreInfo(text: string): { size: string; equipment: string; defaultPlan: number } | null {
+  for (let i = 0; i < TYRE_SIZE_EQUIP_MAP.length; i++) {
+    const entry = TYRE_SIZE_EQUIP_MAP[i];
+    if (entry.pattern.test(text)) {
+      return { size: entry.size, equipment: entry.equipment, defaultPlan: entry.defaultPlan };
+    }
+  }
+  return null;
+}
+
+export function isTyreItem(p?: {
+  itemNumber?: string;
+  description?: string;
+  longDescription?: string;
+  commodity?: string;
+  catalogue?: string;
+  materialCategoryDesc?: string;
+}): boolean {
+  if (!p) return false;
+  const hay = [
+    p.itemNumber,
+    p.description,
+    p.longDescription,
+    p.commodity,
+    p.catalogue,
+    p.materialCategoryDesc,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toUpperCase();
+  if (!hay) return false;
+  if (hay.includes('TYRE') || hay.includes('TIRE')) return true;
+  return Boolean(detectTyreInfo(hay));
+}
+
+export function isAdBlueItem(p?: {
+  itemNumber?: string;
+  description?: string;
+  longDescription?: string;
+  commodity?: string;
+  catalogue?: string;
+  materialCategoryDesc?: string;
+}): boolean {
+  if (!p) return false;
+  const itemNo = normalizeItemCode(p.itemNumber);
+  if (itemNo === '1720000Z7JL200') return true;
+  const hay = [
+    p.itemNumber,
+    p.description,
+    p.longDescription,
+    p.commodity,
+    p.catalogue,
+    p.materialCategoryDesc,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toUpperCase();
+  if (!hay) return false;
+  return /\bAD\s*BLUE\b|1720000Z7JL200|\bUREA\s*DEF\b/.test(hay);
+}
+
+export function isLubricantOrOilItem(p?: {
+  subinv?: string;
+  catalogue?: string;
+  commodity?: string;
+  inventoryCatalogue?: string;
+  materialCategoryDesc?: string;
+  materialCategory?: string;
+  description?: string;
+  longDescription?: string;
+  itemNumber?: string;
+}): boolean {
+  if (!p) return false;
+  if (isAdBlueItem(p)) return false;
+  if (p.subinv && normSubinv(p.subinv) === 'GST01') return true;
+  const descAndItem = [p.itemNumber, p.description, p.longDescription]
+    .filter(Boolean)
+    .join(' ')
+    .toUpperCase();
+  const hay = [
+    p.commodity,
+    p.inventoryCatalogue,
+    p.materialCategoryDesc,
+    p.materialCategory,
+    p.catalogue,
+    descAndItem,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toUpperCase();
+  if (!hay) return false;
+  // Bulk drum packaging always represents fluid/lubricant stock (never a mechanical sparepart)
+  const isBulkDrum =
+    /(SINOPEC|PERTAMINA|SHELL|TOTAL)-DRUM|@(178KG|180KG|200L|209L)/.test(descAndItem);
+  // Exclude mechanical spareparts (filters, hoses, pumps, sensors, etc.) unless explicitly bulk drum
+  if (
+    !isBulkDrum &&
+    /\b(FILTER|ELEMENT|HOSE|PIPE|PUMP|VALVE|SEAL|GASKET|O-RING|ORING|SENSOR|SWITCH|COOLER|TANK|CAP|BRACKET|CLAMP|PLUG|NOZZLE|GAUGE|BREATHER|GUN|FUNNEL|THERMOSTAT|RADIATOR\s*HOSE)\b/.test(
+      descAndItem
+    )
+  ) {
+    return false;
+  }
+  return (
+    isBulkDrum ||
+    hay.includes('LUBRICANT') ||
+    hay.includes('FLUIDS & LUB') ||
+    hay.includes('GREASE') ||
+    hay.includes('PELUMAS') ||
+    hay.includes('GEMUK') ||
+    /\b(MEDITRAN|TURALIK|RORED|TRANSLIK|EPX-NL|T0-4|TO-4|ATF\s*III|PERTAMINA\s*ATF|HD\s*COOLANT|RADIATOR\s*COOLANT|TRACTOR\s*OIL|TRANSMIS+ION\s*FLUID)\b/.test(
+      hay
+    ) ||
+    /\bOIL\b/.test(hay) ||
+    /\bOLI\b/.test(hay)
+  );
+}
+
+export function isFuelOrSolarItem(p?: {
+  subinv?: string;
+  tankCode?: string;
+  catalogue?: string;
+  commodity?: string;
+  inventoryCatalogue?: string;
+  materialCategoryDesc?: string;
+  materialCategory?: string;
+  description?: string;
+  itemNumber?: string;
+}): boolean {
+  if (!p) return false;
+  if (p.subinv && normSubinv(p.subinv) === 'FUEL') return true;
+  if (p.tankCode && /^G[CF]T\d+/i.test(p.tankCode.trim())) return true;
+  const hay = [
+    p.commodity,
+    p.inventoryCatalogue,
+    p.materialCategoryDesc,
+    p.materialCategory,
+    p.catalogue,
+    p.description,
+    p.itemNumber,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toUpperCase();
+  if (!hay) return false;
+  // Never misclassify spareparts like FUEL FILTER, SOLAR PANEL, FUEL PUMP, FUEL TANK, etc. as bulk Diesel/Solar
+  if (
+    /\b(FILTER|PUMP|HOSE|NOZZLE|INJECTOR|TANK|CAP|GAUGE|SENSOR|SEPARATOR|VALVE|PIPE|LINE|PANEL|GASKET|SEAL|ORING|BRACKET|SWITCH|RELAY|ELEMENT|KIT|ASSY|CAPACITOR|SOLENOID|PLUG|LAMP|CHARGER|INVERTER|REGULATOR|METER|STRAINER)\b/.test(
+      hay
+    )
+  ) {
+    return false;
+  }
+  return /\b(SOLAR|BIOSOLAR|BIO SOLAR|HSD|HIGH SPEED DIESEL|DIESEL FUEL|FUEL OIL|DEXLITE|B30|B35|B40|MINYAK SOLAR|BBM)\b/.test(
+    hay
+  );
+}
+
 export function computePartStockSummary(
   state: AppState,
   part: PartMaster,
@@ -601,7 +866,9 @@ export function computePartStockSummary(
         ? Number(part.startBacklog) || 0
         : targetNorm === 'GST01'
           ? Number(part.startGst01) || 0
-          : Number(part.startUnknown) || 0;
+          : targetNorm === 'FUEL'
+            ? 0
+            : Number(part.startUnknown) || 0;
 
   const locator =
     targetNorm === 'HUBWH'
@@ -610,7 +877,9 @@ export function computePartStockSummary(
         ? part.locBacklog || '-'
         : targetNorm === 'GST01'
           ? part.locGst01 || 'GST01'
-          : 'UNKNOWN';
+          : targetNorm === 'FUEL'
+            ? 'GCT01-GFT02'
+            : 'UNKNOWN';
 
   let inQty = 0;
   for (let i = 0; i < state.grTransactions.length; i++) {
@@ -638,7 +907,6 @@ export function computePartStockSummary(
     }
   }
 
-  const sohFisik = startQty + inQty - outQty;
   const oracleSoh =
     targetNorm === 'HUBWH'
       ? Number(part.oracleSoh) || 0
@@ -647,7 +915,16 @@ export function computePartStockSummary(
         : targetNorm === 'GST01'
           ? Number(part.oracleGst01Soh) || 0
           : startQty;
-  const discSoh = sohFisik - oracleSoh;
+  const useOracleBaseline =
+    (targetNorm === 'HUBWH' || targetNorm === 'BACKLOG' || targetNorm === 'GST01') &&
+    (Boolean(state.sohBaselineEpoch) || oracleSoh > 0);
+  const sohFisik = useOracleBaseline
+    ? oracleSoh + inQty - outQty
+    : startQty + inQty - outQty;
+  const physicalFromStart = startQty + inQty - outQty;
+  const discSoh = useOracleBaseline
+    ? physicalFromStart - oracleSoh
+    : sohFisik - oracleSoh;
   const discChek = discSoh === 0 ? 'BALANCE' : discSoh > 0 ? 'PLUS' : 'MINUS';
   const stockValue = sohFisik * (Number(part.unitValue) || 0);
 
@@ -709,8 +986,11 @@ export function computeInventoryMatrix(
 
     if (targetNorm === 'GST01') {
       if (!isPartGst01Fast(part, gst01TxItems)) continue;
+    } else if (targetNorm === 'FUEL') {
+      if (!isFuelOrSolarItem(part)) continue;
     } else if (targetNorm === 'HUBWH' || targetNorm === 'BACKLOG') {
       if (isPartOnlyGst01Fast(part, gst01TxItems, otherTxItems)) continue;
+      if (isFuelOrSolarItem(part)) continue;
     }
 
     const key = String(part.itemNumber).trim().toUpperCase();
@@ -721,7 +1001,9 @@ export function computeInventoryMatrix(
           ? Number(part.startBacklog) || 0
           : targetNorm === 'GST01'
             ? Number(part.startGst01) || 0
-            : Number(part.startUnknown) || 0;
+            : targetNorm === 'FUEL'
+              ? 0
+              : Number(part.startUnknown) || 0;
     const locator =
       targetNorm === 'HUBWH'
         ? part.locHubwh || '-'
@@ -729,11 +1011,12 @@ export function computeInventoryMatrix(
           ? part.locBacklog || '-'
           : targetNorm === 'GST01'
             ? part.locGst01 || 'GST01'
-            : 'UNKNOWN';
+            : targetNorm === 'FUEL'
+              ? 'GCT01-GFT02'
+              : 'UNKNOWN';
 
     const inQty = inByItem.get(key) || 0;
     const outQty = outByItem.get(key) || 0;
-    const sohFisik = startQty + inQty - outQty;
     const oracleSoh =
       targetNorm === 'HUBWH'
         ? Number(part.oracleSoh) || 0
@@ -742,7 +1025,16 @@ export function computeInventoryMatrix(
           : targetNorm === 'GST01'
             ? Number(part.oracleGst01Soh) || 0
             : startQty;
-    const discSoh = sohFisik - oracleSoh;
+    const useOracleBaseline =
+      (targetNorm === 'HUBWH' || targetNorm === 'BACKLOG' || targetNorm === 'GST01') &&
+      (Boolean(state.sohBaselineEpoch) || oracleSoh > 0);
+    const sohFisik = useOracleBaseline
+      ? oracleSoh + inQty - outQty
+      : startQty + inQty - outQty;
+    const physicalFromStart = startQty + inQty - outQty;
+    const discSoh = useOracleBaseline
+      ? physicalFromStart - oracleSoh
+      : sohFisik - oracleSoh;
     const discChek = discSoh === 0 ? 'BALANCE' : discSoh > 0 ? 'PLUS' : 'MINUS';
     const stockValue = sohFisik * (Number(part.unitValue) || 0);
 

@@ -74,18 +74,18 @@ export const EquipmentSelector: React.FC<EquipmentSelectorProps> = ({
         placeholder={placeholder}
       />
       {matchedEquip && (
-        <div className="bg-[#0b1120] border border-emerald-700/50 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-emerald-300 grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+        <div className="bg-slate-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-emerald-700 grid grid-cols-1 sm:grid-cols-3 gap-1.5">
           <div>
-            <span className="text-slate-400">EQ. NUMBER:</span>{' '}
-            <strong className="text-white">{matchedEquip.unitNo || matchedEquip.code}</strong>
+            <span className="text-slate-500">EQ. NUMBER:</span>{' '}
+            <strong className="text-slate-900">{matchedEquip.unitNo || matchedEquip.code}</strong>
           </div>
           <div>
-            <span className="text-slate-400">NEW EQ. NUMBER:</span>{' '}
-            <strong className="text-yellow-300">{matchedEquip.newEqNo || '-'}</strong>
+            <span className="text-slate-500">NEW EQ. NUMBER:</span>{' '}
+            <strong className="text-amber-700">{matchedEquip.newEqNo || '-'}</strong>
           </div>
           <div>
-            <span className="text-slate-400">ORACLE NUMBER:</span>{' '}
-            <strong className="text-sky-300">{matchedEquip.oracleNumber || matchedEquip.code || '-'}</strong>
+            <span className="text-slate-500">ORACLE NUMBER:</span>{' '}
+            <strong className="text-sky-700">{matchedEquip.oracleNumber || matchedEquip.code || '-'}</strong>
           </div>
         </div>
       )}

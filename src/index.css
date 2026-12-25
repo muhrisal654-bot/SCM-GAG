@@ -1,30 +1,41 @@
 @import "tailwindcss";
 
 @layer base {
+  html,
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    background-color: #0b1120;
-    color: #f1f5f9;
+    background-color: #f4f6f9;
+    color: #0f172a;
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
-  code, pre, .font-mono {
+  code,
+  pre,
+  .font-mono {
     font-family: 'JetBrains Mono', monospace;
+  }
+
+  select option {
+    background-color: #ffffff;
+    color: #0f172a;
   }
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: #f1f5f9;
 }
 ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #cbd5e1;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #94a3b8;
 }
 
 .tabular-nums {
@@ -95,22 +106,6 @@
     color-adjust: exact !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
-  }
-
-  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area [class*="bg-[#111827]"],
-  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area [class*="bg-[#0b1120]"],
-  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area [class*="bg-[#1e293b]"],
-  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area [class*="bg-slate-9"] {
-    background-color: #ffffff !important;
-    border-color: #cbd5e1 !important;
-  }
-
-  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .text-white,
-  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .text-slate-100,
-  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .text-slate-200,
-  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .text-slate-300,
-  body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .text-slate-400 {
-    color: #0f172a !important;
   }
 
   body:not(.printing-ttb):not(.printing-ttb-inline) #printable-area .overflow-x-auto,

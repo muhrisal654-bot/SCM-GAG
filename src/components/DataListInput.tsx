@@ -151,12 +151,12 @@ export const DataListInput: React.FC<DataListInputProps> = ({
             setIsFiltering(true);
             setOpen(true);
           }}
-          className={`w-full min-h-[44px] bg-[#1e293b] border rounded-xl pl-3 pr-8 text-white font-semibold focus:outline-none focus:border-yellow-400 disabled:opacity-60 ${
+          className={`w-full min-h-[42px] bg-white border rounded-md pl-3 pr-8 text-slate-900 font-medium focus:outline-none focus:border-[#0b6bcb] focus:ring-1 focus:ring-[#0b6bcb]/30 disabled:opacity-60 ${
             showValidationIndicator && query
               ? exactMatch
-                ? 'border-emerald-500/60'
-                : 'border-rose-500/60'
-              : 'border-slate-700'
+                ? 'border-emerald-500'
+                : 'border-rose-500'
+              : 'border-slate-300'
           } ${className}`}
         />
         <button
@@ -174,7 +174,7 @@ export const DataListInput: React.FC<DataListInputProps> = ({
           className={`absolute right-1.5 min-h-[30px] min-w-[26px] flex items-center justify-center transition ${
             isLightMode
               ? 'text-slate-500 hover:text-slate-900'
-              : 'text-slate-400 hover:text-yellow-400'
+              : 'text-slate-500 hover:text-amber-700'
           }`}
         >
           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
@@ -186,7 +186,7 @@ export const DataListInput: React.FC<DataListInputProps> = ({
       {showValidationIndicator && query.length > 0 && (
         <div
           className={`mt-1 text-[11px] font-bold ${
-            exactMatch ? 'text-emerald-400' : 'text-rose-400'
+            exactMatch ? 'text-emerald-700' : 'text-rose-700'
           }`}
         >
           {exactMatch
@@ -206,10 +206,10 @@ export const DataListInput: React.FC<DataListInputProps> = ({
               left: coords.left,
               width: coords.width,
             }}
-            className="z-[90] bg-[#1e293b] border border-slate-600 rounded-xl shadow-2xl max-h-56 overflow-y-auto divide-y divide-slate-700/80"
+            className="z-[90] bg-white border border-slate-300 rounded-xl shadow-md max-h-56 overflow-y-auto divide-y divide-slate-200"
           >
             {filtered.length === 0 ? (
-              <div className="px-3.5 py-2.5 text-xs text-slate-400">{emptyOptionsMessage}</div>
+              <div className="px-3.5 py-2.5 text-xs text-slate-500">{emptyOptionsMessage}</div>
             ) : (
               filtered.map((opt) => (
                 <button
@@ -222,16 +222,16 @@ export const DataListInput: React.FC<DataListInputProps> = ({
                     setIsFiltering(false);
                     setOpen(false);
                   }}
-                  className="w-full text-left px-3.5 py-2.5 hover:bg-slate-700/80 flex items-center justify-between gap-2 transition"
+                  className="w-full text-left px-3.5 py-2.5 hover:bg-slate-200 flex items-center justify-between gap-2 transition"
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-extrabold text-white truncate">{opt.value}</div>
+                    <div className="text-xs font-extrabold text-slate-900 truncate">{opt.value}</div>
                     {opt.label && opt.label !== opt.value && (
-                      <div className="text-[11px] text-slate-300 truncate">{opt.label}</div>
+                      <div className="text-[11px] text-slate-700 truncate">{opt.label}</div>
                     )}
                   </div>
                   {opt.sublabel && (
-                    <div className="text-[10px] font-mono text-yellow-400 shrink-0">{opt.sublabel}</div>
+                    <div className="text-[10px] font-mono text-amber-700 shrink-0">{opt.sublabel}</div>
                   )}
                 </button>
               ))

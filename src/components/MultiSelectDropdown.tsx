@@ -18,7 +18,6 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
   options,
   selectedValues,
   onChange,
-  placeholder = 'Pilih...',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -48,49 +47,52 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
     }
   };
 
-  const displayText = isAll
-    ? `ALL (${label})`
-    : `${selectedValues.length} dipilih`;
+  const displayText = isAll ? `All` : `${selectedValues.length} dipilih`;
 
   return (
     <div className="relative" ref={containerRef}>
-      <label className="block text-[11px] font-bold text-slate-400 mb-1">{label}</label>
+      <label className="block text-[11px] font-semibold text-slate-600 mb-1">{label}</label>
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full min-h-[40px] bg-[#1e293b] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-semibold flex items-center justify-between text-left"
+        className="w-full min-h-[38px] bg-white hover:bg-slate-50 border border-slate-300 rounded-md px-3 py-1.5 text-xs text-slate-800 font-medium flex items-center justify-between text-left focus:outline-none focus:border-[#0b6bcb] focus:ring-1 focus:ring-[#0b6bcb]/30 transition"
       >
         <span className="truncate">{displayText}</span>
-        <svg className={`w-4 h-4 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg
+          className={`w-4 h-4 text-slate-500 transition-transform shrink-0 ${isOpen ? 'rotate-180' : ''}`}
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
         </svg>
       </button>
 
       {isOpen && (
-        <div className="absolute z-30 mt-1 w-full bg-[#0f172a] border border-slate-700 rounded-xl shadow-2xl max-h-60 overflow-y-auto p-2 space-y-1">
-          <label className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-800 cursor-pointer select-none">
+        <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-md shadow-lg max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+          <label className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-100 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={isAll}
               onChange={() => handleToggle('ALL')}
-              className="rounded accent-emerald-500 w-3.5 h-3.5"
+              className="rounded accent-[#0b6bcb] w-3.5 h-3.5"
             />
-            <span className="text-xs font-extrabold text-yellow-400">ALL ({label})</span>
+            <span className="text-xs font-semibold text-[#0b6bcb]">All ({label})</span>
           </label>
           {options.map((opt) => {
             const checked = selectedValues.includes(opt.value);
             return (
               <label
                 key={opt.value}
-                className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-800 cursor-pointer select-none"
+                className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-100 cursor-pointer select-none"
               >
                 <input
                   type="checkbox"
                   checked={checked}
                   onChange={() => handleToggle(opt.value)}
-                  className="rounded accent-emerald-500 w-3.5 h-3.5"
+                  className="rounded accent-[#0b6bcb] w-3.5 h-3.5"
                 />
-                <span className="text-xs text-slate-200">{opt.label || opt.value}</span>
+                <span className="text-xs text-slate-700">{opt.label || opt.value}</span>
               </label>
             );
           })}
